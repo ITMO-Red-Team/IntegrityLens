@@ -31,6 +31,7 @@ nav:
   - Модель данных: data-model.md
   - Архитектура: architecture.md
   - API контракты: contracts.md
+  - Поддержка Java в Structsim: structsim-java-support.md
   - Работа с документацией: contributing.md
 markdown_extensions:
   - admonition

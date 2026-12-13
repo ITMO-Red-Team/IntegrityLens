@@ -167,12 +167,15 @@ for (const assignment of mockAssignments) {
   for (const submission of submissions) {
     mockSubmissionDetails[submission.submissionId] = {
       ...submission,
+      files: mockFiles(submission.submissionId),
+      emptyDirectories: [],
       suspicious:
         submission.ai.status === "ok"
           ? [
               {
-                startIndex: 10,
-                endIndex: 45,
+                fileId: submission.submissionId,
+                startByte: 10,
+                endByte: 45,
                 confidence: 0.85,
               },
             ]
@@ -192,6 +195,10 @@ for (const assignment of mockAssignments) {
   }
 }
 
+export function mockFiles(fileId: string) {
+  return [{ fileId, relativePath: "Main.java", sizeBytes: 100 }];
+}
+
 export function createMockPair(
   a: string,
   b: string,
@@ -209,6 +216,8 @@ export function createMockPair(
   return {
     a,
     b,
+    filesA: mockFiles(a),
+    filesB: mockFiles(b),
     score,
     methods: {
       structsim: {
@@ -218,8 +227,8 @@ export function createMockPair(
           score.status === "ok"
             ? [
                 {
-                  a: [5, 15],
-                  b: [8, 18],
+                  a: { fileId: a, startLine: 5, endLine: 15 },
+                  b: { fileId: b, startLine: 8, endLine: 18 },
                 },
               ]
             : [],

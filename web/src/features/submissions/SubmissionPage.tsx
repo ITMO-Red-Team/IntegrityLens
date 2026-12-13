@@ -1,3 +1,4 @@
+import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
@@ -56,7 +57,7 @@ function ScoreCard({
       {score.status === "failed" &&
         score.reason?.message && (
           <p className="mt-2 text-sm text-red-700">
-            {score.reason.message}
+            {score.reason.message} {score.reason.relativePath}
           </p>
         )}
     </section>
@@ -91,13 +92,13 @@ function SourceCode({
 
   for (const range of suspicious) {
     const start = clamp(
-      range.startIndex,
+      range.startByte,
       0,
       bytes.length,
     );
 
     const end = clamp(
-      range.endIndex,
+      range.endByte,
       0,
       bytes.length,
     );
@@ -128,8 +129,8 @@ function SourceCode({
 
     const isSuspicious = suspicious.some(
       (range) =>
-        range.startIndex < end &&
-        range.endIndex > start,
+        range.startByte < end &&
+        range.endByte > start,
     );
 
     return (
@@ -219,14 +220,17 @@ export function SubmissionPage() {
     submissionId,
   );
 
+  const [selectedFile, setSelectedFile] = useState("");
+  const files = submissionQuery.data?.files ?? [];
+  const fileId = files.find(file => file.fileId === selectedFile)?.fileId ?? files[0]?.fileId;
   const sourceQuery = useQuery({
     queryKey: [
       "target",
       "source",
-      submissionId ?? "",
+      submissionId ?? "", fileId,
     ],
-    queryFn: () => api.getSource(submissionId!),
-    enabled: !!submissionId,
+    queryFn: () => api.getSource(submissionId!, fileId!),
+    enabled: !!submissionId && !!fileId,
     retry: false,
   });
 
@@ -316,6 +320,11 @@ export function SubmissionPage() {
             <h2 className="font-semibold">
               Исходный Java-код
             </h2>
+            <select aria-label="Файлы архива" value={fileId}
+              onChange={event => setSelectedFile(event.target.value)} className="w-full bg-sunk p-2">
+              {files.map(file => <option key={file.fileId} value={file.fileId}>{file.relativePath}</option>)}
+              {submission.emptyDirectories.map(dir => <option key={dir} disabled>{dir}/</option>)}
+            </select>
           </div>
 
           {sourceQuery.isPending && (
@@ -353,7 +362,7 @@ export function SubmissionPage() {
               source={sourceQuery.data}
               suspicious={
                 submission.ai.status === "ok"
-                  ? submission.suspicious
+                  ? submission.suspicious.filter(span => span.fileId === fileId)
                   : []
               }
             />

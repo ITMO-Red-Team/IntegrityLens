@@ -1,3 +1,4 @@
+import { zipFile } from "../test/archive";
 
 import {
   describe,
@@ -15,14 +16,13 @@ import {
 
 import {
   getSubmissionForm,
-  submitJavaFile,
+  submitArchive,
 } from "../api/target/students";
 
-function javaFile(name: string) {
-  return new File(
+function archiveFile(name: string) {
+  return zipFile(
     [`public class ${name} {}\n`],
-    `${name}.java`,
-    { type: "text/plain" },
+    `${name}.zip`,
   );
 }
 
@@ -92,9 +92,9 @@ describe("Изоляция попыток разных студентов", () =
     );
 
     const firstReceipt =
-      await submitJavaFile(
+      await submitArchive(
         token,
-        javaFile("FirstSolution"),
+        archiveFile("FirstSolution"),
       );
 
     expect(
@@ -114,9 +114,9 @@ describe("Изоляция попыток разных студентов", () =
     ).toBeNull();
 
     const secondReceipt =
-      await submitJavaFile(
+      await submitArchive(
         token,
-        javaFile("SecondSolution"),
+        archiveFile("SecondSolution"),
       );
 
     expect(
@@ -186,9 +186,9 @@ describe("Изоляция попыток разных студентов", () =
     );
 
     const firstReceipt =
-      await submitJavaFile(
+      await submitArchive(
         token,
-        javaFile("First"),
+        archiveFile("First"),
       );
 
     await login(
@@ -196,9 +196,9 @@ describe("Изоляция попыток разных студентов", () =
     );
 
     const secondReceipt =
-      await submitJavaFile(
+      await submitArchive(
         token,
-        javaFile("Second"),
+        archiveFile("Second"),
       );
 
     await api.resetStudentAttempt(
@@ -214,9 +214,9 @@ describe("Изоляция попыток разных студентов", () =
     ).toBe(false);
 
     await expect(
-      submitJavaFile(
+      submitArchive(
         token,
-        javaFile("SecondAgain"),
+        archiveFile("SecondAgain"),
       ),
     ).rejects.toMatchObject({
       status: 409,
@@ -236,9 +236,9 @@ describe("Изоляция попыток разных студентов", () =
     ).toEqual(firstReceipt);
 
     const replacement =
-      await submitJavaFile(
+      await submitArchive(
         token,
-        javaFile("FirstAgain"),
+        archiveFile("FirstAgain"),
       );
 
     expect(

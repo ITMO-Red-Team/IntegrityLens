@@ -1,3 +1,4 @@
+import { unzipSync } from "fflate";
 
 import {
   http,
@@ -9,7 +10,7 @@ import type {
 } from "../api/target/students";
 
 import {
-  MAX_JAVA_BYTES,
+  MAX_ARCHIVE_BYTES,
 } from "../api/target/students";
 
 import {
@@ -122,6 +123,14 @@ export const studentHandlers = [
       );
 
       const form: SubmissionForm = {
+        limits: {
+          javaVersion: 17,
+          maxArchiveSizeBytes: MAX_ARCHIVE_BYTES,
+          maxFileSizeBytes: 5000000,
+          maxUncompressedSizeBytes: 100000000,
+          maxEntries: 1000,
+          maxDepth: 20,
+        },
         title: assignment.title,
         teacherFullName:
           "Иванов Игорь Петрович",
@@ -184,7 +193,7 @@ export const studentHandlers = [
         return apiError(
           422,
           "FILE_REQUIRED",
-          "Необходимо выбрать Java-файл.",
+          "Необходимо выбрать ZIP-архив.",
         );
       }
 
@@ -194,7 +203,7 @@ export const studentHandlers = [
         return apiError(
           422,
           "FILE_REQUIRED",
-          "Необходимо выбрать Java-файл.",
+          "Необходимо выбрать ZIP-архив.",
         );
       }
 
@@ -221,62 +230,63 @@ export const studentHandlers = [
         return apiError(
           422,
           "FILE_REQUIRED",
-          "Необходимо выбрать Java-файл.",
+          "Необходимо выбрать ZIP-архив.",
         );
       }
 
       if (
         !file.name
           .toLowerCase()
-          .endsWith(".java")
+          .endsWith(".zip")
       ) {
         return apiError(
           422,
-          "INVALID_EXTENSION",
-          "Допустим только файл .java.",
+          "INVALID_ARCHIVE",
+          "Допустим только файл .zip.",
         );
       }
 
       if (file.size === 0) {
         return apiError(
           422,
-          "EMPTY_FILE",
+          "INVALID_ARCHIVE",
           "Нельзя отправить пустой файл.",
         );
       }
 
       if (
-        file.size > MAX_JAVA_BYTES
+        file.size > MAX_ARCHIVE_BYTES
       ) {
         return apiError(
           413,
-          "FILE_TOO_LARGE",
-          "Размер файла превышает 1 МБ.",
+          "ARCHIVE_TOO_LARGE",
+          "Размер файла превышает 10 МБ.",
         );
       }
 
-      let source: string;
-
+      let sources;
       try {
-        const bytes = new Uint8Array(
-          await file.arrayBuffer(),
-        );
-
-        source = new TextDecoder(
-          "utf-8",
-          { fatal: true },
-        ).decode(bytes);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let remaining = 100000000;
+        const contents = unzipSync(bytes, {
+          filter(entry) {
+            remaining -= entry.originalSize;
+            if (remaining < 0 || entry.originalSize > 5000000) throw new Error();
+            return !entry.name.endsWith("/");
+          },
+        });
+        sources = Object.entries(contents).map(([relativePath, data]) => ({
+          relativePath,
+          sizeBytes: data.length,
+          source: new TextDecoder("utf-8", { fatal: true }).decode(data),
+        }));
+        if (!sources.some(file => file.sizeBytes) || sources.some(file => !file.relativePath.endsWith(".java"))) {
+          throw new Error();
+        }
       } catch {
-        return apiError(
-          422,
-          "INVALID_ENCODING",
-          "Файл должен быть в кодировке UTF-8.",
-        );
+        return apiError(422, "INVALID_ARCHIVE", "Некорректный архив.");
       }
 
-      // Повторная проверка после await.
-      // Только один запрос может закрыть
-      // попытку одного студента.
       if (
         !isMockWorkAttemptOpen(
           assignment.id,
@@ -292,8 +302,8 @@ export const studentHandlers = [
 
       const receipt = saveMockWork(
         assignment.id,
-        source,
-        file.name,
+        sources,
+        file.size,
         student.id,
         student.fullName,
       );

@@ -96,7 +96,7 @@ export function CreateAssignmentPage() {
             </legend>
 
             <p className="mb-3 mt-1 text-sm text-muted">
-              С работами этих заданий тоже будет сравнение.
+              Выбрано {sourceIds.length} из 3 источников для сравнения.
             </p>
 
             {assignmentsQuery.isPending && (
@@ -141,6 +141,7 @@ export function CreateAssignmentPage() {
                     >
                       <input
                         type="checkbox"
+                        disabled={sourceIds.length >= 3 && !sourceIds.includes(assignment.id)}
                         checked={sourceIds.includes(
                           assignment.id,
                         )}

@@ -1,3 +1,4 @@
+import { zipFile } from "../test/archive";
 
 import {
   describe,
@@ -11,7 +12,7 @@ import {
 
 import {
   getSubmissionForm,
-  submitJavaFile,
+  submitArchive,
 } from "../api/target/students";
 
 function tokenFromUrl(url: string): string {
@@ -29,22 +30,19 @@ function tokenFromUrl(url: string): string {
   return token;
 }
 
-function javaFile(): File {
-  return new File(
+function archiveFile(): File {
+  return zipFile(
     [
       "public class StudentSolution {\n",
       "    public static void main(String[] args) {}\n",
       "}\n",
     ],
-    "StudentSolution.java",
-    {
-      type: "text/plain",
-    },
+    "StudentSolution.zip",
   );
 }
 
 describe("Сдача по ссылке нового задания", () => {
-  it("открывает форму и принимает Java-файл", async () => {
+  it("открывает форму и принимает ZIP-архив", async () => {
     const created =
       await api.createAssignment({
         title: "Лабораторная работа №1",
@@ -77,9 +75,9 @@ describe("Сдача по ссылке нового задания", () => {
     ).toBeNull();
 
     const receipt =
-      await submitJavaFile(
+      await submitArchive(
         token,
-        javaFile(),
+        archiveFile(),
       );
 
     expect(

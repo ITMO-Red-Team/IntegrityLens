@@ -1,3 +1,4 @@
+import { zipFile } from "../../test/archive";
 
 import {
   render,
@@ -56,7 +57,7 @@ function submissionForm(
 }
 
 describe("Интеграция студенческой сдачи", () => {
-  it("отправляет Java-файл через multipart/form-data", async () => {
+  it("отправляет ZIP-архив через multipart/form-data", async () => {
     authenticateStudent();
 
     const received = vi.fn();
@@ -111,20 +112,14 @@ describe("Интеграция студенческой сдачи", () => {
 
     const fileInput =
       await screen.findByLabelText(
-        "Java-файл",
+        "ZIP-архив",
       );
 
-    const file = new File(
-      [
+    const file = zipFile([
         "public class Solution {\n",
         "    public static void main(String[] args) {}\n",
         "}\n",
-      ],
-      "Solution.java",
-      {
-        type: "text/plain",
-      },
-    );
+      ], "Solution.zip");
 
     await user.upload(fileInput, file);
 
@@ -151,9 +146,7 @@ describe("Интеграция студенческой сдачи", () => {
     ).toBeInTheDocument();
 
     expect(
-      screen.getByText(
-        "Solution.java",
-      ),
+      screen.getByText(/ZIP-архив ·/),
     ).toBeInTheDocument();
 
     expect(received).toHaveBeenCalledTimes(
@@ -167,7 +160,7 @@ describe("Интеграция студенческой сдачи", () => {
           expect.stringContaining(
             "multipart/form-data",
           ),
-        fileName: "Solution.java",
+        fileName: "Solution.zip",
       }),
     );
   });
@@ -219,16 +212,10 @@ describe("Интеграция студенческой сдачи", () => {
 
     const fileInput =
       await screen.findByLabelText(
-        "Java-файл",
+        "ZIP-архив",
       );
 
-    const file = new File(
-      ["public class Example {}"],
-      "Example.java",
-      {
-        type: "text/plain",
-      },
-    );
+    const file = zipFile(["public class Example {}"], "Example.zip");
 
     await user.upload(fileInput, file);
 
@@ -256,7 +243,7 @@ describe("Интеграция студенческой сдачи", () => {
 
     expect(
       screen.queryByLabelText(
-        "Java-файл",
+        "ZIP-архив",
       ),
     ).not.toBeInTheDocument();
   });
@@ -291,7 +278,7 @@ describe("Интеграция студенческой сдачи", () => {
 
     expect(
       screen.queryByLabelText(
-        "Java-файл",
+        "ZIP-архив",
       ),
     ).not.toBeInTheDocument();
   });

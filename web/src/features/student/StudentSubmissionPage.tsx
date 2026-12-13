@@ -6,8 +6,8 @@ import { Link, useParams } from "react-router-dom";
 import { ApiError } from "../../api/target/client";
 import {
   getSubmissionForm,
-  submitJavaFile,
-  validateJavaFile,
+  submitArchive,
+  validateArchive,
   type SubmissionReceipt,
 } from "../../api/target/students";
 
@@ -48,7 +48,7 @@ export function StudentSubmissionPage() {
 
   const submission = useMutation({
     mutationFn: (selectedFile: File) =>
-      submitJavaFile(token!, selectedFile),
+      submitArchive(token!, selectedFile, formQuery.data?.limits?.maxArchiveSizeBytes),
 
     onSuccess: (result) => {
       setReceipt(result);
@@ -58,16 +58,13 @@ export function StudentSubmissionPage() {
     },
 
     onError: (error) => {
-      if (
-        error instanceof ApiError &&
-        error.status === 409
-      ) {
+      if (!(error instanceof ApiError) || error.status === 409) {
         void formQuery.refetch();
       }
     },
   });
 
-  async function selectFile(
+  function selectFile(
     selected: File | null,
   ) {
     setFile(selected);
@@ -76,7 +73,7 @@ export function StudentSubmissionPage() {
 
     if (!selected) return;
 
-    const problem = await validateJavaFile(selected);
+    const problem = validateArchive(selected, formQuery.data?.limits?.maxArchiveSizeBytes);
     setFileError(problem ?? "");
   }
 
@@ -145,7 +142,7 @@ export function StudentSubmissionPage() {
 
         {file && (
           <p className="mb-5 font-mono text-sm">
-            {file.name}
+            ZIP-архив · {receipt.archiveSizeBytes} байт
           </p>
         )}
 
@@ -209,8 +206,17 @@ export function StudentSubmissionPage() {
           </h2>
 
           <p className="mb-5 text-sm text-muted">
-            Один файл .java, не более 1 МБ, кодировка UTF-8.
+            Один ZIP до {(form.limits?.maxArchiveSizeBytes ?? 10000000) / 1000000} МБ. Только .java в UTF-8 и каталоги, Java 17.
           </p>
+
+          {form.limits && (
+            <details className="mb-4 text-sm">
+              <summary>Ограничения распаковки</summary>
+              До {form.limits.maxEntries} записей, глубина до {form.limits.maxDepth}.
+              Один файл до {form.limits.maxFileSizeBytes} байт,
+              всего до {form.limits.maxUncompressedSizeBytes} байт.
+            </details>
+          )}
 
           {accepted && (
             <p className="mb-5 rounded-md bg-sunk p-3 text-sm">
@@ -223,12 +229,12 @@ export function StudentSubmissionPage() {
 
           <label className="mb-4 flex flex-col gap-2">
             <span className="font-medium">
-              Java-файл
+              ZIP-архив
             </span>
 
             <input
               type="file"
-              accept=".java"
+              accept=".zip"
               className="field w-full"
               disabled={submission.isPending}
               onChange={(event) => {

@@ -46,10 +46,10 @@ create table submissions (
     id uuid primary key,
     assignment_id uuid not null,
     student_id uuid not null,
-    storage_key text not null unique,
-    size_bytes int not null check (size_bytes between 1 and 1000000),
-    sha256 char(64) not null check (sha256 ~ '^[0-9a-f]{64}$'),
-    loc int not null check (loc > 0),
+    archive_storage_key text not null unique,
+    archive_size_bytes int not null check (archive_size_bytes > 0),
+    archive_sha256 char(64) not null check (archive_sha256 ~ '^[0-9a-f]{64}$'),
+    empty_directories jsonb not null default '[]' check (jsonb_typeof(empty_directories) = 'array'),
     submitted_at timestamptz not null,
     expires_at timestamptz not null check (expires_at > submitted_at),
     foreign key (assignment_id, student_id) references submission_slots(assignment_id, student_id),
@@ -58,6 +58,17 @@ create table submissions (
 alter table submission_slots add constraint current_submission_in_slot
     foreign key (assignment_id, student_id, current_submission_id) references submissions(assignment_id, student_id, id);
 create index submissions_expiry on submissions(expires_at, id);
+
+create table submission_files (
+    id uuid primary key,
+    submission_id uuid not null references submissions(id) on delete cascade,
+    relative_path text not null,
+    storage_key text not null unique,
+    size_bytes bigint not null check (size_bytes >= 0),
+    sha256 char(64) not null check (sha256 ~ '^[0-9a-f]{64}$'),
+    unique (submission_id, relative_path),
+    unique (submission_id, id)
+);
 
 create table object_deletions (
     storage_key text primary key,
@@ -100,6 +111,9 @@ create table analysis_run_inputs (
     run_id uuid not null references analysis_runs(id) on delete cascade,
     submission_id uuid not null references submissions(id) on delete cascade,
     scope text not null check (scope in ('target', 'source')),
+    parse_error_code text,
+    error_file_id uuid,
+    foreign key (submission_id, error_file_id) references submission_files(submission_id, id),
     primary key (run_id, submission_id)
 );
 create index analysis_run_inputs_submission on analysis_run_inputs(submission_id, run_id);
@@ -126,6 +140,7 @@ create table ai_results (
     score double precision check (score between 0 and 1),
     suspicious jsonb not null check (jsonb_typeof(suspicious) = 'array'),
     reason_code text,
+    error_file_id uuid references submission_files(id),
     check ((score is not null and reason_code is null)
         or (score is null and reason_code is not null and suspicious = '[]'))
 );

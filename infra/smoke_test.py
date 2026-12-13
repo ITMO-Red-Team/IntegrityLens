@@ -1,7 +1,9 @@
-"""Проверяет backend v2 через HTTP и валидирует ответы по согласованному OpenAPI."""
+"""Проверяет архивные сдачи через HTTP и валидирует ответы по согласованному OpenAPI."""
 
 import argparse
+import io
 import json
+import zipfile
 import re
 import time
 import urllib.error
@@ -134,7 +136,14 @@ class Api:
         return assignment["id"], "/api/submit/" + token
 
     def submit(self, link, session, data=JAVA, status=201, code=None):
-        receipt, _ = self.call("POST", link, status, session=session, files=[("file", "local.java", data)], code=code)
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("src/Example.java", data)
+            archive.writestr("empty/", b"")
+            if status == 201 or isinstance(status, tuple):
+                archive.writestr("util/Helper.java", b"class Helper {}")
+        receipt, _ = self.call("POST", link, status, session=session,
+                               files=[("file", "local.zip", buffer.getvalue())], code=code)
         return receipt
 
     def rows(self, assignment, teacher, query=""):
@@ -236,15 +245,25 @@ def smoke(api, timeout, expect_ai_failure=False):
     api.call("GET", target_link, 403, session=teacher)
     api.call("GET", "/api/submit/unknown", 404, session=first)
     form, _ = api.call("GET", target_link, 200, session=first)
-    assert form == {"title": "Текущее задание", "teacherFullName": "Преподаватель",
+    sources = [api.assignment(teacher, f"Extra {n}")[0] for n in range(4)]
+    limited, _ = api.assignment(teacher, "Three", sources[:3])
+    for method, route, extra in [("POST", "/api/assignments", {"title": "Four"}),
+                                 ("PUT", f"/api/assignments/{limited}/sources", {})]:
+        api.call(method, route, 422, session=teacher, code="SOURCE_LIMIT_EXCEEDED",
+                 body={**extra, "sourceAssignmentIds": sources})
+    saved, _ = api.call("GET", f"/api/assignments/{limited}", 200, session=teacher)
+    assert set(saved["sourceAssignmentIds"]) == set(sources[:3])
+    limits = form["limits"]
+    assert limits["javaVersion"] == 17 and limits["maxArchiveSizeBytes"] > 0
+    assert form == {"limits": limits, "title": "Текущее задание", "teacherFullName": "Преподаватель",
                     "canSubmit": True, "currentSubmission": None}
     api.call("POST", target_link, 422, session=first, code="FILE_REQUIRED")
     api.call("POST", target_link, 422, session=first, code="MULTIPLE_FILES",
              files=[("file", "a.java", JAVA), ("file", "b.java", JAVA)])
-    api.call("POST", target_link, 422, session=first, code="INVALID_EXTENSION", files=[("file", "a.txt", JAVA)])
-    api.submit(target_link, first, b"", 422, "EMPTY_FILE")
-    api.submit(target_link, first, b"\xf0\x28\x8c\x28", 422, "INVALID_ENCODING")
-    api.submit(target_link, first, b"a" * 1_000_001, 413, "FILE_TOO_LARGE")
+    api.call("POST", target_link, 422, session=first, code="INVALID_ARCHIVE", files=[("file", "a.txt", JAVA)])
+    api.submit(target_link, first, b"", 422, "EMPTY_ARCHIVE")
+    api.submit(target_link, first, b"\xf0\x28\x8c\x28", 422, "INVALID_UTF8")
+    api.submit(target_link, first, b"a" * limits["maxArchiveSizeBytes"], 413, "ARCHIVE_TOO_LARGE")
     assert api.call("GET", target_link, 200, session=first)[0] == form
 
     historical = api.submit(source_link, first)
@@ -266,9 +285,15 @@ def smoke(api, timeout, expect_ai_failure=False):
     api.call("GET", f"{target}/pairs/{old_a}/{old_b}", 404, session=teacher)
     api.call("GET", f"{target}/submissions/{old_a}", 404, session=teacher)
     api.call("GET", f"{target}/submissions/{a}", 404, session=outsider)
-    api.call("GET", f"/api/submissions/{a}/source", 404, session=outsider)
-    api.call("GET", f"/api/submissions/{a}/source", 403, session=first)
-    assert api.call("GET", f"/api/submissions/{a}/source", 200, session=teacher)[0] == JAVA
+    catalog = api.call("GET", f"{target}/submissions/{a}", 200, session=teacher)[0]
+    assert catalog["emptyDirectories"] == ["empty"]
+    assert [f["relativePath"] for f in catalog["files"]] == ["src/Example.java", "util/Helper.java"]
+    fid = catalog["files"][0]["fileId"]
+    old_fid = single["files"][0]["fileId"]
+    api.call("GET", f"/api/submissions/{a}/files/{old_fid}", 404, session=teacher)
+    api.call("GET", f"/api/submissions/{a}/files/{fid}", 404, session=outsider)
+    api.call("GET", f"/api/submissions/{a}/files/{fid}", 403, session=first)
+    assert api.call("GET", f"/api/submissions/{a}/files/{fid}", 200, session=teacher)[0] == JAVA
 
     # Вторая ссылка формирует цикл. В обоих направлениях читаются только прямые текущие сдачи.
     api.call("PUT", source + "/sources", 200, session=teacher, body={"sourceAssignmentIds": [target_id]})
@@ -286,6 +311,12 @@ def smoke(api, timeout, expect_ai_failure=False):
     assert direct["a"] == a and direct["b"] == old_a and reverse["a"] == old_a and reverse["b"] == a
     assert direct["score"] == reverse["score"] == direct["methods"]["structsim"]["score"]
     fragments = direct["methods"]["structsim"]["fragments"]
+    assert direct["filesA"] == reverse["filesB"] == catalog["files"]
+    assert any(f["a"]["fileId"] == fid and f["b"]["fileId"] == old_fid for f in fragments)
+    if expect_ai_failure:
+        assert detail["ai"]["reason"]["relativePath"] == "src/Example.java"
+    else:
+        assert all(span["fileId"] in {f["fileId"] for f in catalog["files"]} for span in detail["suspicious"])
     assert fragments and reverse["methods"]["structsim"]["fragments"] == [
         {"a": fragment["b"], "b": fragment["a"]} for fragment in fragments
     ]
@@ -311,7 +342,7 @@ def smoke(api, timeout, expect_ai_failure=False):
     replacement = api.submit(target_link, first, JAVA.replace(b"evaluate(42)", b"evaluate(45)"))["submissionId"]
     assert replacement not in (a, b)
     api.call("POST", reset, 409, session=teacher, code="SUBMISSION_CHANGED", body={"expectedSubmissionId": a})
-    api.call("GET", f"/api/submissions/{a}/source", 404, session=teacher)
+    api.call("GET", f"/api/submissions/{a}/files/{fid}", 404, session=teacher)
     api.call("GET", f"{target}/submissions/{a}", 404, session=teacher)
     api.call("GET", f"{target}/pairs/{a}/{b}", 404, session=teacher)
     api.call("GET", f"{source}/pairs/{a}/{old_a}", 404, session=teacher)
@@ -322,7 +353,7 @@ def smoke(api, timeout, expect_ai_failure=False):
         api.call("DELETE", source, 204, session=teacher)
     api.call("GET", source, 404, session=teacher)
     api.call("GET", source_link, 404, session=first)
-    api.call("GET", f"/api/submissions/{old_a}/source", 404, session=teacher)
+    api.call("GET", f"/api/submissions/{old_a}/files/{old_fid}", 404, session=teacher)
     api.call("GET", f"{target}/pairs/{replacement}/{old_a}", 404, session=teacher)
     current, _ = api.call("GET", target, 200, session=teacher)
     assert current["sourceAssignmentIds"] == [] and current["submissionUrl"] == initial["submissionUrl"]
@@ -335,7 +366,8 @@ def smoke(api, timeout, expect_ai_failure=False):
     good = api.submit(mixed_link, first)["submissionId"]
     malformed_java = (REPO_ROOT / "worker/core/known/broken.java").read_bytes()
     malformed = api.submit(mixed_link, second, malformed_java)["submissionId"]
-    api.wait_scores(mixed, teacher, good, ("not_applicable", ai_state), timeout)
+    failed = api.wait_scores(mixed, teacher, good, ("failed", ai_state), timeout)
+    assert failed["similarity"]["reason"]["code"] == "PAIR_NOT_PARSED"
 
     _, third = api.auth(f"third-{suffix}@example.org", "student", "Третий студент")
     good_peer = api.submit(mixed_link, third, JAVA.replace(b"evaluate(42)", b"evaluate(47)"))["submissionId"]
@@ -344,6 +376,7 @@ def smoke(api, timeout, expect_ai_failure=False):
     assert good_detail["similarity"] == expected_pair["score"]
     scores = {row["submissionId"]: row["similarity"] for row in api.rows(mixed, teacher)["items"]}
     assert scores[good] == scores[good_peer] == expected_pair["score"]
+    assert scores[malformed]["reason"]["relativePath"] == "src/Example.java"
     assert scores[malformed]["status"] == "failed" and scores[malformed]["reason"]["code"] == "NOT_PARSED"
 
     for active in (teacher, None):

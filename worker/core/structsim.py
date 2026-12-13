@@ -24,6 +24,7 @@ STRUCTSIM_VERSION = "0.3.0"
 METHOD_VERSION = f"structsim-{STRUCTSIM_VERSION}+semgrep-{SEMGREP_VERSION}"
 DEFAULT_PARAMS = {"minTile": tiles.MIN_TILE_LENGTH}
 FILE_TIMEOUT_SECONDS = 120
+NO_LABELS = "В работе нечего сравнивать"
 # Шаг 2 рекурсивно обходит дерево, а по умолчанию в Python глубина всего 1000: на этом падала
 # бы цепочка из 300 сложений или вложенность в 160 условий. Кадры Python лежат в куче, и стек
 # от такой глубины не страдает, а `json.loads` при слишком глубоком дереве сам сообщает об ошибке.
@@ -67,7 +68,7 @@ def _parse(path):
     except RecursionError:
         return None, "Файл не удалось разобрать"
     if not program.labels:
-        return None, "В работе нечего сравнивать"
+        return None, NO_LABELS
     return program, None
 
 

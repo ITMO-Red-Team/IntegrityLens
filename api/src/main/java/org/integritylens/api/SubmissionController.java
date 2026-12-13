@@ -46,7 +46,7 @@ class SubmissionController {
     Receipt accept(@CookieValue(name = AuthService.COOKIE, required = false) String session, @PathVariable String token,
                    HttpServletRequest request) throws IOException {
         UUID student = auth.require(session, "student").id();
-        return submissions.accept(token, student, SubmissionFile.read(request));
+        return submissions.accept(token, student, request);
     }
 
     @GetMapping("/assignments/{assignmentId}/submissions")
@@ -73,10 +73,11 @@ class SubmissionController {
         return analysis.pair(owned(session, assignmentId), Inputs.uuid(a), Inputs.uuid(b));
     }
 
-    @GetMapping("/submissions/{submissionId}/source")
+    @GetMapping("/submissions/{submissionId}/files/{fileId}")
     ResponseEntity<byte[]> source(@CookieValue(name = AuthService.COOKIE, required = false) String session,
-                                  @PathVariable String submissionId) {
-        byte[] bytes = submissions.source(auth.require(session, "teacher").id(), Inputs.uuid(submissionId));
+                                  @PathVariable String submissionId, @PathVariable String fileId) {
+        byte[] bytes = submissions.source(auth.require(session, "teacher").id(), Inputs.uuid(submissionId),
+                Inputs.uuid(fileId));
         return ResponseEntity.ok().contentType(new MediaType("text", "plain", StandardCharsets.UTF_8)).body(bytes);
     }
 

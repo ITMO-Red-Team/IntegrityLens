@@ -8,8 +8,8 @@ spring:
   servlet:
     multipart:
       resolve-lazily: true
-      max-file-size: 1000000B
-      max-request-size: 1100000B
+      max-file-size: ${integritylens.archive.max-archive-size-bytes}B
+      max-request-size: ${ARCHIVE_REQUEST_LIMIT:11MB}
   jackson:
     default-property-inclusion: always
 server:
@@ -20,6 +20,12 @@ logging:
     format:
       console: logstash
 integritylens:
+  archive:
+    max-archive-size-bytes: ${ARCHIVE_MAX_SIZE:10000000}
+    max-uncompressed-size-bytes: ${ARCHIVE_MAX_UNCOMPRESSED:100000000}
+    max-file-size-bytes: ${ARCHIVE_MAX_FILE_SIZE:5000000}
+    max-entries: ${ARCHIVE_MAX_ENTRIES:1000}
+    max-depth: ${ARCHIVE_MAX_DEPTH:20}
   public-base-url: ${INTEGRITYLENS_PUBLIC_BASE_URL:http://localhost:3000}
   maintenance-interval: ${MAINTENANCE_INTERVAL:PT1M}
   analysis:

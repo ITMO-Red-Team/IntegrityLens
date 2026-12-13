@@ -19,11 +19,15 @@ final class Models {
     record Assignment(UUID id, String title, Instant createdAt, int submissionCount, Progress analysis,
                       String submissionUrl, List<UUID> sourceAssignmentIds) {}
 
-    record Receipt(UUID submissionId, Instant submittedAt) {}
+    record Receipt(UUID submissionId, Instant submittedAt, int archiveSizeBytes) {}
 
-    record SubmissionForm(String title, String teacherFullName, boolean canSubmit, Receipt currentSubmission) {}
+    record SubmissionForm(String title, String teacherFullName, boolean canSubmit, Receipt currentSubmission,
+                          ArchiveProperties limits) {}
 
-    record Reason(String code, String message) {}
+    record ArchiveFile(UUID fileId, String relativePath, long sizeBytes) {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record Reason(String code, String message, UUID fileId, String relativePath) {}
 
     record Score(String status, Double value, @JsonInclude(JsonInclude.Include.NON_NULL) Reason reason) {
         static Score ok(double value) {
@@ -39,6 +43,10 @@ final class Models {
         }
 
         static Score failed(String code) {
+            return failed(code, null, null);
+        }
+
+        static Score failed(String code, UUID fileId, String path) {
             String message = switch (code) {
                 case "NOT_PARSED" -> "Не удалось разобрать файл как Java-код.";
                 case "PAIR_NOT_PARSED" -> "Не удалось сравнить работы из-за ошибки разбора Java.";
@@ -48,7 +56,7 @@ final class Models {
                 case "RUN_TIMEOUT" -> "Истекло время анализа.";
                 default -> "Не удалось завершить анализ.";
             };
-            return new Score("failed", null, new Reason(code, message));
+            return new Score("failed", null, new Reason(code, message, fileId, path));
         }
     }
 
@@ -60,11 +68,13 @@ final class Models {
     record SimilarWork(UUID submissionId, UUID assignmentId, String assignmentTitle, Score score) {}
 
     record SubmissionDetail(UUID submissionId, UUID studentId, String fullName, Instant submittedAt,
-                            Score similarity, Score ai, JsonNode suspicious, List<SimilarWork> similar) {}
+                            Score similarity, Score ai, JsonNode suspicious, List<SimilarWork> similar,
+                            List<ArchiveFile> files, JsonNode emptyDirectories) {}
 
     record Fragment(JsonNode a, JsonNode b) {}
 
     record StructsimResult(Score score, List<Fragment> fragments, JsonNode details) {}
 
-    record PairResult(UUID a, UUID b, Score score, Map<String, StructsimResult> methods) {}
+    record PairResult(UUID a, UUID b, Score score, Map<String, StructsimResult> methods,
+                      List<ArchiveFile> filesA, List<ArchiveFile> filesB) {}
 }

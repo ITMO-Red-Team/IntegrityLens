@@ -135,6 +135,9 @@ class Assignments {
     }
 
     private void validateSources(UUID teacher, UUID assignment, List<UUID> sources) {
+        if (sources.size() > 3) {
+            throw new ApiException(422, "SOURCE_LIMIT_EXCEEDED", "Можно выбрать не более 3 заданий-источников.");
+        }
         if (assignment != null && sources.contains(assignment)) {
             throw ApiException.invalid("Задание не может быть своим источником.");
         }

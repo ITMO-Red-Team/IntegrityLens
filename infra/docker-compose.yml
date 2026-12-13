@@ -1,4 +1,4 @@
-name: integritylens-v2
+name: integritylens-v3
 
 x-worker-env: &worker-env
   PGHOST: postgres
@@ -77,6 +77,12 @@ services:
         JAVA_BUILD_OPTS: ${JAVA_BUILD_OPTS:-}
         APT_MIRROR: ${APT_MIRROR:-}
     environment:
+      ARCHIVE_MAX_SIZE: ${ARCHIVE_MAX_SIZE:-10000000}
+      ARCHIVE_MAX_UNCOMPRESSED: ${ARCHIVE_MAX_UNCOMPRESSED:-100000000}
+      ARCHIVE_MAX_FILE_SIZE: ${ARCHIVE_MAX_FILE_SIZE:-5000000}
+      ARCHIVE_MAX_ENTRIES: ${ARCHIVE_MAX_ENTRIES:-1000}
+      ARCHIVE_MAX_DEPTH: ${ARCHIVE_MAX_DEPTH:-20}
+      ARCHIVE_REQUEST_LIMIT: ${ARCHIVE_REQUEST_LIMIT:-11MB}
       JAVA_TOOL_OPTIONS: ${API_JAVA_OPTS:-}
       DATABASE_URL: jdbc:postgresql://postgres:5432/integritylens
       POSTGRES_USER: ${POSTGRES_USER:-integritylens}

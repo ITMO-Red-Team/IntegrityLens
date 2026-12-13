@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: IntegrityLens API
-  version: 1.0.0
+  version: 2.0.0
   description: |-
-    API заданий и сдач Java-работ. Structsim рассчитывает сходство, AI-детектор —
+    API заданий и сдач ZIP-архивов Java 17. Structsim рассчитывает сходство, AI-детектор —
     признаки машинного происхождения. Оценки независимы, общего показателя нет.
     Каждый метод имеет собственные состояния ожидания, успеха и ошибки.
 servers:
@@ -474,14 +474,18 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '503':
           $ref: '#/components/responses/Unavailable'
-  /api/submissions/{submissionId}/source:
+  /api/submissions/{submissionId}/files/{fileId}:
     parameters:
       - $ref: '#/components/parameters/SubmissionId'
+      - name: fileId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
     get:
       tags:
         - Submissions
-      operationId: getSubmissionSource
-      summary: Get submitted Java source code
+      operationId: getSubmissionFile
+      summary: Получить исходник текущей сдачи по идентификатору файла
       responses:
         '200':
           description: Source text decoded as UTF-8.
@@ -536,10 +540,12 @@ paths:
       tags:
         - Submissions
       operationId: submitWork
-      summary: Сдать Java-файл
+      summary: Сдать ZIP-архив исходников Java 17
       description: |-
-        Только для студента. Ровно один непустой файл с расширением .java,
-        строго UTF-8, не более 1000000 байт. Имя файла не используется как путь.
+        Только для студента. Один .zip до 10 000 000 байт по умолчанию.
+        Разрешены только каталоги и файлы .java в строгом UTF-8, хотя бы один непустой.
+        Относительные пути уникальны после NFC-нормализации. Лимиты возвращает GET.
+        Ошибка приёма не расходует попытку. Синтаксис проверяется при анализе.
         Сдача и постановка анализа в очередь атомарны в PostgreSQL.
         Ошибка анализа после приёма не отменяет сдачу.
       requestBody:
@@ -557,7 +563,7 @@ paths:
                   format: binary
             encoding:
               file:
-                contentType: application/octet-stream
+                contentType: application/zip, application/octet-stream
       responses:
         '201':
           description: Работа сохранена, попытка закрыта, анализ поставлен в очередь.
@@ -578,13 +584,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '413':
-          description: FILE_TOO_LARGE — размер файла превышает 1000000 байт.
+          description: ARCHIVE_TOO_LARGE — превышен лимит размера ZIP.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: FILE_REQUIRED, MULTIPLE_FILES, EMPTY_FILE, INVALID_EXTENSION, INVALID_ENCODING.
+          description: FILE_REQUIRED, MULTIPLE_FILES, INVALID_ARCHIVE, INVALID_ARCHIVE_CONTENT, INVALID_ARCHIVE_PATH, INVALID_UTF8, EMPTY_ARCHIVE, ARCHIVE_LIMIT_EXCEEDED.
           content:
             application/json:
               schema:
@@ -834,6 +840,8 @@ components:
               description: Stable unique link containing the opaque submission token.
             sourceAssignmentIds:
               type: array
+              maxItems: 3
+              description: До трёх своих неудалённых заданий. При превышении лимита — 422 SOURCE_LIMIT_EXCEEDED без изменений.
               uniqueItems: true
               items:
                 type: string
@@ -854,6 +862,8 @@ components:
             Unicode. После создания название неизменно.
         sourceAssignmentIds:
           type: array
+          maxItems: 3
+          description: До трёх своих неудалённых заданий. При превышении лимита — 422 SOURCE_LIMIT_EXCEEDED без изменений.
           uniqueItems: true
           default: []
           items:
@@ -867,16 +877,44 @@ components:
       properties:
         sourceAssignmentIds:
           type: array
+          maxItems: 3
+          description: До трёх своих неудалённых заданий. При превышении лимита — 422 SOURCE_LIMIT_EXCEEDED без изменений.
           uniqueItems: true
           items:
             type: string
             format: uuid
       required:
         - sourceAssignmentIds
+    ArchiveFile:
+      type: object
+      additionalProperties: false
+      required: [fileId, relativePath, sizeBytes]
+      properties:
+        fileId: {type: string, format: uuid}
+        relativePath: {type: string, minLength: 1}
+        sizeBytes: {type: integer, minimum: 0}
+    FileList:
+      type: array
+      minItems: 1
+      items:
+        $ref: '#/components/schemas/ArchiveFile'
+    ArchiveLimits:
+      type: object
+      additionalProperties: false
+      required: [javaVersion, maxArchiveSizeBytes, maxUncompressedSizeBytes, maxFileSizeBytes, maxEntries, maxDepth]
+      properties:
+        javaVersion: {type: integer, const: 17}
+        maxArchiveSizeBytes: {type: integer, minimum: 1, example: 10000000}
+        maxUncompressedSizeBytes: {type: integer, minimum: 1}
+        maxFileSizeBytes: {type: integer, minimum: 1}
+        maxEntries: {type: integer, minimum: 1}
+        maxDepth: {type: integer, minimum: 1}
     SubmissionForm:
       type: object
       additionalProperties: false
       properties:
+        limits:
+          $ref: '#/components/schemas/ArchiveLimits'
         teacherFullName:
           type: string
         currentSubmission:
@@ -893,12 +931,14 @@ components:
       required:
         - title
         - teacherFullName
+        - limits
         - canSubmit
         - currentSubmission
     SubmissionReceipt:
       type: object
       additionalProperties: false
       properties:
+        archiveSizeBytes: {type: integer, minimum: 1}
         submissionId:
           type: string
           format: uuid
@@ -908,6 +948,7 @@ components:
       required:
         - submissionId
         - submittedAt
+        - archiveSizeBytes
     Score:
       type: object
       additionalProperties: false
@@ -939,6 +980,8 @@ components:
             message:
               type: string
               minLength: 1
+            fileId: {type: string, format: uuid}
+            relativePath: {type: string}
           description: Обязательна при failed; код ошибки и сообщение для пользователя.
       required:
         - status
@@ -1033,12 +1076,13 @@ components:
     SuspiciousRange:
       type: object
       additionalProperties: false
-      description: UTF-8 byte range in the submitted source; endIndex is exclusive.
+      description: UTF-8 byte range in the submitted source; endByte is exclusive.
       properties:
-        startIndex:
+        fileId: {type: string, format: uuid}
+        startByte:
           type: integer
           minimum: 0
-        endIndex:
+        endByte:
           type: integer
           minimum: 1
         confidence:
@@ -1046,8 +1090,9 @@ components:
           minimum: 0
           maximum: 1
       required:
-        - startIndex
-        - endIndex
+        - fileId
+        - startByte
+        - endByte
         - confidence
     SubmissionDetail:
       unevaluatedProperties: false
@@ -1055,6 +1100,11 @@ components:
         - $ref: '#/components/schemas/SubmissionRowBase'
         - type: object
           properties:
+            files:
+              $ref: '#/components/schemas/FileList'
+            emptyDirectories:
+              type: array
+              items: {type: string}
             suspicious:
               type: array
               description: Байтовые диапазоны UTF-8 от AI. Если ai.status не ok, массив пуст.
@@ -1066,6 +1116,8 @@ components:
               items:
                 $ref: '#/components/schemas/SimilarWork'
           required:
+            - files
+            - emptyDirectories
             - suspicious
             - similar
         - if:
@@ -1097,16 +1149,14 @@ components:
         - a
         - b
     LineRange:
-      type: array
-      minItems: 2
-      maxItems: 2
-      items:
-        type: integer
-        minimum: 1
-      description: '[первая строка, последняя строка], обе границы включены; первая не больше последней.'
-      example:
-        - 8
-        - 11
+      type: object
+      additionalProperties: false
+      description: Номера строк с 1, обе границы включены.
+      required: [fileId, startLine, endLine]
+      properties:
+        fileId: {type: string, format: uuid}
+        startLine: {type: integer, minimum: 1}
+        endLine: {type: integer, minimum: 1}
     StructsimResult:
       type: object
       additionalProperties: false
@@ -1157,6 +1207,10 @@ components:
           format: uuid
         score:
           $ref: '#/components/schemas/Score'
+        filesA:
+          $ref: '#/components/schemas/FileList'
+        filesB:
+          $ref: '#/components/schemas/FileList'
         methods:
           type: object
           additionalProperties: false
@@ -1169,6 +1223,8 @@ components:
         - a
         - b
         - score
+        - filesA
+        - filesB
         - methods
     Error:
       type: object

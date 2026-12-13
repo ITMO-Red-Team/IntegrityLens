@@ -249,20 +249,21 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/submissions/{submissionId}/source": {
+    "/api/submissions/{submissionId}/files/{fileId}": {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 submissionId: components["parameters"]["SubmissionId"];
+                fileId: string;
             };
             cookie?: never;
         };
         /**
-         * Get submitted Java source code
+         * Получить исходник текущей сдачи по идентификатору файла
          * @description Только преподаватель-владелец. Доступны текущие сдачи неудалённых заданий. Заменённые сдачи и сдачи удалённых заданий возвращают 404; хранение истории не предоставляет к ней публичного API.
          */
-        get: operations["getSubmissionSource"];
+        get: operations["getSubmissionFile"];
         put?: never;
         post?: never;
         delete?: never;
@@ -284,9 +285,11 @@ export interface paths {
         get: operations["getSubmissionForm"];
         put?: never;
         /**
-         * Сдать Java-файл
-         * @description Только для студента. Ровно один непустой файл с расширением .java,
-         *     строго UTF-8, не более 1000000 байт. Имя файла не используется как путь.
+         * Сдать ZIP-архив исходников Java 17
+         * @description Только для студента. Один .zip до 10 000 000 байт по умолчанию.
+         *     Разрешены только каталоги и файлы .java в строгом UTF-8, хотя бы один непустой.
+         *     Относительные пути уникальны после NFC-нормализации. Лимиты возвращает GET.
+         *     Ошибка приёма не расходует попытку. Синтаксис проверяется при анализе.
          *     Сдача и постановка анализа в очередь атомарны в PostgreSQL.
          *     Ошибка анализа после приёма не отменяет сдачу.
          */
@@ -364,18 +367,41 @@ export interface components {
              * @description Stable unique link containing the opaque submission token.
              */
             submissionUrl: string;
+            /** @description До трёх своих неудалённых заданий. При превышении лимита — 422 SOURCE_LIMIT_EXCEEDED без изменений. */
             sourceAssignmentIds: string[];
         };
         CreateAssignmentRequest: {
             /** @description Пробелы по краям удаляются перед проверкой. Длина после удаления пробелов — 1–200 символов Unicode. После создания название неизменно. */
             title: string;
-            /** @default [] */
+            /**
+             * @description До трёх своих неудалённых заданий. При превышении лимита — 422 SOURCE_LIMIT_EXCEEDED без изменений.
+             * @default []
+             */
             sourceAssignmentIds: string[];
         };
         UpdateSourcesRequest: {
+            /** @description До трёх своих неудалённых заданий. При превышении лимита — 422 SOURCE_LIMIT_EXCEEDED без изменений. */
             sourceAssignmentIds: string[];
         };
+        ArchiveFile: {
+            /** Format: uuid */
+            fileId: string;
+            relativePath: string;
+            sizeBytes: number;
+        };
+        FileList: components["schemas"]["ArchiveFile"][];
+        ArchiveLimits: {
+            /** @constant */
+            javaVersion: 17;
+            /** @example 10000000 */
+            maxArchiveSizeBytes: number;
+            maxUncompressedSizeBytes: number;
+            maxFileSizeBytes: number;
+            maxEntries: number;
+            maxDepth: number;
+        };
         SubmissionForm: {
+            limits: components["schemas"]["ArchiveLimits"];
             teacherFullName: string;
             /** @description Принятая текущая сдача; null до первой сдачи. После сброса может быть заполнена при canSubmit=true. */
             currentSubmission: components["schemas"]["SubmissionReceipt"] | null;
@@ -383,6 +409,7 @@ export interface components {
             canSubmit: boolean;
         };
         SubmissionReceipt: {
+            archiveSizeBytes: number;
             /** Format: uuid */
             submissionId: string;
             /** Format: date-time */
@@ -398,6 +425,9 @@ export interface components {
             reason?: {
                 code: string;
                 message: string;
+                /** Format: uuid */
+                fileId?: string;
+                relativePath?: string;
             };
         } & (unknown & unknown & unknown);
         SubmissionRow: components["schemas"]["SubmissionRowBase"];
@@ -417,13 +447,17 @@ export interface components {
             assignmentTitle: string;
             score: components["schemas"]["Score"];
         };
-        /** @description UTF-8 byte range in the submitted source; endIndex is exclusive. */
+        /** @description UTF-8 byte range in the submitted source; endByte is exclusive. */
         SuspiciousRange: {
-            startIndex: number;
-            endIndex: number;
+            /** Format: uuid */
+            fileId: string;
+            startByte: number;
+            endByte: number;
             confidence: number;
         };
         SubmissionDetail: components["schemas"]["SubmissionRowBase"] & {
+            files: components["schemas"]["FileList"];
+            emptyDirectories: string[];
             /** @description Байтовые диапазоны UTF-8 от AI. Если ai.status не ok, массив пуст. */
             suspicious: components["schemas"]["SuspiciousRange"][];
             /** @description Most similar works, ordered by similarity descending with null scores last. */
@@ -433,14 +467,13 @@ export interface components {
             a: components["schemas"]["LineRange"];
             b: components["schemas"]["LineRange"];
         };
-        /**
-         * @description [первая строка, последняя строка], обе границы включены; первая не больше последней.
-         * @example [
-         *       8,
-         *       11
-         *     ]
-         */
-        LineRange: number[];
+        /** @description Номера строк с 1, обе границы включены. */
+        LineRange: {
+            /** Format: uuid */
+            fileId: string;
+            startLine: number;
+            endLine: number;
+        };
         StructsimResult: {
             /** @description Дополнительные числовые показатели Structsim; набор определяется версией метода. */
             details: {
@@ -456,6 +489,8 @@ export interface components {
             /** Format: uuid */
             b: string;
             score: components["schemas"]["Score"];
+            filesA: components["schemas"]["FileList"];
+            filesB: components["schemas"]["FileList"];
             methods: {
                 structsim: components["schemas"]["StructsimResult"];
             };
@@ -1007,12 +1042,13 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
-    getSubmissionSource: {
+    getSubmissionFile: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 submissionId: components["parameters"]["SubmissionId"];
+                fileId: string;
             };
             cookie?: never;
         };
@@ -1100,7 +1136,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description FILE_TOO_LARGE — размер файла превышает 1000000 байт. */
+            /** @description ARCHIVE_TOO_LARGE — превышен лимит размера ZIP. */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -1109,7 +1145,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description FILE_REQUIRED, MULTIPLE_FILES, EMPTY_FILE, INVALID_EXTENSION, INVALID_ENCODING. */
+            /** @description FILE_REQUIRED, MULTIPLE_FILES, INVALID_ARCHIVE, INVALID_ARCHIVE_CONTENT, INVALID_ARCHIVE_PATH, INVALID_UTF8, EMPTY_ARCHIVE, ARCHIVE_LIMIT_EXCEEDED. */
             422: {
                 headers: {
                     [name: string]: unknown;

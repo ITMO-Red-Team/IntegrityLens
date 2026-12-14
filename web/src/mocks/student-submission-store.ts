@@ -14,8 +14,7 @@ export type StoredWork = {
   assignmentId: string;
   studentId: string;
   fullName: string;
-  fileName: string;
-  source: string;
+  files: { fileId: string; relativePath: string; sizeBytes: number; source: string }[];
   receipt: SubmissionReceipt;
   attemptOpen: boolean;
 };
@@ -85,12 +84,13 @@ export function listMockSubmissionRows(
 
 export function saveMockWork(
   assignmentId: string,
-  source: string,
-  fileName: string,
+  sources: Omit<StoredWork["files"][number], "fileId">[],
+  archiveSizeBytes: number,
   studentId = DEMO_STUDENT_ID,
   fullName = "Студент (демо)",
 ): SubmissionReceipt {
   const receipt: SubmissionReceipt = {
+    archiveSizeBytes,
     submissionId: crypto.randomUUID(),
     submittedAt: new Date().toISOString(),
   };
@@ -101,8 +101,9 @@ export function saveMockWork(
       assignmentId,
       studentId,
       fullName,
-      fileName,
-      source,
+      files: sources.map((file, index) => ({
+        ...file, fileId: index === 0 ? receipt.submissionId : crypto.randomUUID(),
+      })),
       receipt,
       attemptOpen: false,
     },

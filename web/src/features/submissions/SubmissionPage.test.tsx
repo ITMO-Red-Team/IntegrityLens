@@ -73,7 +73,7 @@ describe("Детальный просмотр работы", () => {
 
     server.use(
       http.get(
-        "*/api/submissions/:submissionId/source",
+        "*/api/submissions/:submissionId/files/:fileId",
         () =>
           new HttpResponse(javaSource, {
             headers: {
@@ -123,7 +123,7 @@ describe("Детальный просмотр работы", () => {
 
     server.use(
       http.get(
-        "*/api/submissions/:submissionId/source",
+        "*/api/submissions/:submissionId/files/:fileId",
         () =>
           new HttpResponse(javaSource, {
             headers: {
@@ -159,7 +159,7 @@ describe("Детальный просмотр работы", () => {
   it("не скрывает результаты при ошибке загрузки кода", async () => {
     server.use(
       http.get(
-        "*/api/submissions/:submissionId/source",
+        "*/api/submissions/:submissionId/files/:fileId",
         () =>
           HttpResponse.json(
             {

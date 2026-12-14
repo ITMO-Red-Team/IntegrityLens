@@ -1,3 +1,4 @@
+import { zipFile } from "../test/archive";
 
 import {
   describe,
@@ -7,7 +8,7 @@ import {
 
 import {
   getSubmissionForm,
-  submitJavaFile,
+  submitArchive,
 } from "../api/target/students";
 
 import {
@@ -16,16 +17,15 @@ import {
 
 import { MOCK_IDS } from "./target-fixtures";
 
-function javaFile(name = "Solution.java") {
-  return new File(
+function archiveFile(name = "Solution.zip") {
+  return zipFile(
     ["public class Solution {}\n"],
     name,
-    { type: "text/plain" },
   );
 }
 
 describe("Моки студенческой сдачи", () => {
-  it("принимает Java-файл и закрывает попытку", async () => {
+  it("принимает ZIP-архив и закрывает попытку", async () => {
     const token = MOCK_IDS.empty;
 
     const before = await getSubmissionForm(token);
@@ -33,9 +33,9 @@ describe("Моки студенческой сдачи", () => {
     expect(before.canSubmit).toBe(true);
     expect(before.currentSubmission).toBeNull();
 
-    const receipt = await submitJavaFile(
+    const receipt = await submitArchive(
       token,
-      javaFile(),
+      archiveFile(),
     );
 
     expect(receipt.submissionId).toBeTruthy();
@@ -49,10 +49,10 @@ describe("Моки студенческой сдачи", () => {
   it("отклоняет повторную сдачу без сброса", async () => {
     const token = MOCK_IDS.empty;
 
-    await submitJavaFile(token, javaFile());
+    await submitArchive(token, archiveFile());
 
     await expect(
-      submitJavaFile(token, javaFile()),
+      submitArchive(token, archiveFile()),
     ).rejects.toMatchObject({
       status: 409,
       code: "SUBMISSION_ALREADY_ACCEPTED",
@@ -62,9 +62,9 @@ describe("Моки студенческой сдачи", () => {
   it("разрешает повторную сдачу после открытия попытки", async () => {
     const token = MOCK_IDS.empty;
 
-    const first = await submitJavaFile(
+    const first = await submitArchive(
       token,
-      javaFile(),
+      archiveFile(),
     );
 
     openMockStudentAttempt(token);
@@ -74,9 +74,9 @@ describe("Моки студенческой сдачи", () => {
     expect(reopened.canSubmit).toBe(true);
     expect(reopened.currentSubmission).toEqual(first);
 
-    const second = await submitJavaFile(
+    const second = await submitArchive(
       token,
-      javaFile("Second.java"),
+      archiveFile("Second.zip"),
     );
 
     expect(second.submissionId).not.toBe(

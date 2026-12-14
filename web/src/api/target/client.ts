@@ -217,8 +217,8 @@ export const api = {
       `/assignments/${enc(assignmentId)}/pairs/${enc(a)}/${enc(b)}`,
     ),
 
-  getSource: (submissionId: string) =>
+  getSource: (submissionId: string, fileId: string) =>
     apiTextRequest(
-      `/submissions/${enc(submissionId)}/source`,
+      `/submissions/${enc(submissionId)}/files/${enc(fileId)}`,
     ),
 };

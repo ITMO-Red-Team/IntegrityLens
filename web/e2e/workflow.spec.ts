@@ -1,3 +1,4 @@
+import { zipSync, strToU8 } from "fflate";
 import { test, expect, type Page } from "@playwright/test";
 
 const password = "E2E-password-2026";
@@ -41,8 +42,9 @@ async function createAssignment(page: Page, title: string, source?: string) {
 }
 
 async function submit(page: Page, contents = java) {
-  await page.getByLabel("Java-файл", { exact: true }).setInputFiles({
-    name: "Example.java", mimeType: "text/plain", buffer: Buffer.from(contents),
+  await page.getByLabel("ZIP-архив", { exact: true }).setInputFiles({
+    name: "work.zip", mimeType: "application/zip",
+    buffer: Buffer.from(zipSync({ "src/Example.java": strToU8(contents), "util/Helper.java": strToU8("class Helper {}") })),
   });
   await page.getByRole("button", { name: "Отправить работу", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Работа принята", exact: true })).toBeVisible();
@@ -68,10 +70,10 @@ test("real backend: registration, submissions, comparison, reset, sources and de
     await expect(first).toHaveURL(/\/login$/);
     await register(first, `first-${suffix}@example.org`, "student", "E2E First Student");
     await expect(first).toHaveURL(source.link);
-    await first.getByLabel("Java-файл", { exact: true }).setInputFiles({
+    await first.getByLabel("ZIP-архив", { exact: true }).setInputFiles({
       name: "bad.txt", mimeType: "text/plain", buffer: Buffer.from(java),
     });
-    await expect(first.getByRole("alert")).toContainText(".java");
+    await expect(first.getByRole("alert")).toContainText(".zip");
     await expect(first.getByRole("button", { name: "Отправить работу", exact: true })).toBeDisabled();
     await submit(first);
     await first.goto(target.link);
@@ -81,7 +83,7 @@ test("real backend: registration, submissions, comparison, reset, sources and de
 
     await second.goto(target.link);
     await register(second, `second-${suffix}@example.org`, "student", "E2E Second Student");
-    await expect(second.getByLabel("Java-файл", { exact: true })).toBeVisible();
+    await expect(second.getByLabel("ZIP-архив", { exact: true })).toBeVisible();
     await submit(second, java.replace("42", "47"));
 
     // The already-open teacher page must discover new work and finished scores without a reload.
@@ -98,13 +100,20 @@ test("real backend: registration, submissions, comparison, reset, sources and de
     await firstRow.getByRole("link").click();
     await expect(teacher.getByRole("heading", { name: "Исходный Java-код" })).toBeVisible();
     await expect(teacher.locator("pre")).toContainText("Проверка UTF-8");
+    const files = teacher.getByLabel("Файлы архива");
+    await files.selectOption({ label: "util/Helper.java" });
+    await expect(teacher.locator("pre")).toContainText("class Helper");
+    await files.selectOption({ label: "src/Example.java" });
     const sourceMatch = teacher.getByRole("link").filter({ hasText: sourceTitle });
     await expect(sourceMatch).toHaveCount(1);
     await sourceMatch.click();
     await expect(teacher.getByRole("heading", { name: "Сравнение двух работ" })).toBeVisible();
     const fragments = teacher.getByRole("group", { name: "Совпадающие фрагменты" });
     await expect(fragments).toBeVisible();
+    await teacher.getByLabel("Файл Работа A").selectOption({ label: "util/Helper.java" });
+    await expect(teacher.getByRole("region", { name: "Код работы Работа A" })).toContainText("class Helper");
     await fragments.getByRole("button").first().click();
+    await expect(teacher.getByLabel("Файл Работа A").locator("option:checked")).toHaveText("src/Example.java");
     await expect(fragments.getByRole("button").first()).toHaveAttribute("aria-pressed", "true");
     await teacher.screenshot({ path: test.info().outputPath("comparison.png"), fullPage: true });
     await teacher.getByRole("link", { name: "Открыть работу B как основную" }).click();

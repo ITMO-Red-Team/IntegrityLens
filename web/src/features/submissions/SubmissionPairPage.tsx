@@ -44,19 +44,11 @@ function scoreText(score: Score): string {
   }
 }
 
-function belongsToRange(
-  line: number,
-  range: readonly number[],
-): boolean {
-  return (
-    range.length === 2 &&
-    line >= (range[0] ?? Infinity) &&
-    line <= (range[1] ?? -Infinity)
-  );
-}
-
 function CodePane({
   label,
+  files,
+  fileId,
+  onFileChange,
   submissionId,
   fragments,
   selectedFragment,
@@ -64,6 +56,9 @@ function CodePane({
   onSelectFragment,
 }: {
   label: string;
+  files: PairResult["filesA"];
+  fileId: string | undefined;
+  onFileChange: (id: string) => void;
   submissionId: string;
   fragments: Fragment[];
   selectedFragment: number | null;
@@ -76,9 +71,10 @@ function CodePane({
     queryKey: [
       "target",
       "source",
-      submissionId,
+      submissionId, fileId,
     ],
-    queryFn: () => api.getSource(submissionId),
+    queryFn: () => api.getSource(submissionId, fileId!),
+    enabled: !!fileId,
     retry: false,
   });
 
@@ -94,7 +90,7 @@ function CodePane({
     }
 
     const fragment = fragments[selectedFragment];
-    const firstLine = fragment?.[side][0];
+    const firstLine = fragment?.[side].startLine;
 
     if (
       firstLine === undefined ||
@@ -136,9 +132,10 @@ function CodePane({
           {label}
         </h2>
 
-        <span className="text-xs text-muted">
-          Java
-        </span>
+        <select aria-label={`Файл ${label}`} className="min-w-0 bg-sunk p-2" value={fileId}
+          onChange={event => onFileChange(event.target.value)}>
+          {files.map(file => <option key={file.fileId} value={file.fileId}>{file.relativePath}</option>)}
+        </select>
       </div>
 
       {sourceQuery.isPending && (
@@ -181,7 +178,7 @@ function CodePane({
                   fragmentIndex,
                 }))
                 .filter(({ range }) =>
-                  belongsToRange(lineNumber, range),
+                  range.fileId === fileId && range.startLine <= lineNumber && lineNumber <= range.endLine,
                 );
 
               const isMatching =
@@ -265,11 +262,13 @@ function CodePane({
 }
 
 function FragmentPicker({
+  files,
   fragments,
   selected,
   onSelect,
 }: {
   fragments: Fragment[];
+  files: Map<string, string>;
   selected: number | null;
   onSelect: (index: number) => void;
 }) {
@@ -292,7 +291,7 @@ function FragmentPicker({
 
         return (
           <button
-            key={`${index}-${fragment.a.join("-")}-${fragment.b.join("-")}`}
+            key={index}
             type="button"
             aria-pressed={active}
             onClick={() => onSelect(index)}
@@ -303,9 +302,9 @@ function FragmentPicker({
             }
           >
             {index + 1} ·{" "}
-            {fragment.a[0]}–{fragment.a[1]}
+            {files.get(fragment.a.fileId)} {fragment.a.startLine}–{fragment.a.endLine}
             {" ↔ "}
-            {fragment.b[0]}–{fragment.b[1]}
+            {files.get(fragment.b.fileId)} {fragment.b.startLine}–{fragment.b.endLine}
           </button>
         );
       })}
@@ -341,6 +340,8 @@ export function SubmissionPairPage() {
     selectionOrigin,
     setSelectionOrigin,
   ] = useState<Side | null>(null);
+
+  const [selection, setSelection] = useState<Partial<Record<Side, string>>>({});
 
   function selectFragment(
     index: number,
@@ -411,6 +412,18 @@ export function SubmissionPairPage() {
     selectedFragment < fragments.length
       ? selectedFragment
       : null;
+
+  const files = new Map([...pair.filesA, ...pair.filesB].map(file => [file.fileId, file.relativePath]));
+  const match = active === null ? null : fragments[active];
+  const current = {
+    a: match?.a.fileId ?? pair.filesA.find(file => file.fileId === selection.a)?.fileId ?? pair.filesA[0]?.fileId,
+    b: match?.b.fileId ?? pair.filesB.find(file => file.fileId === selection.b)?.fileId ?? pair.filesB[0]?.fileId,
+  };
+
+  function changeFile(side: Side, fileId: string) {
+    setSelectedFragment(null);
+    setSelection({ ...current, [side]: fileId });
+  }
 
   const similarWork =
     mainSubmissionQuery.data?.similar.find(
@@ -485,6 +498,7 @@ export function SubmissionPairPage() {
         </p>
 
         <FragmentPicker
+          files={files}
           fragments={fragments}
           selected={active}
           onSelect={(index) =>
@@ -499,6 +513,9 @@ export function SubmissionPairPage() {
           submissionId={a}
           fragments={fragments}
           selectedFragment={active}
+          files={pair.filesA}
+          fileId={current.a}
+          onFileChange={id => changeFile("a", id)}
           side="a"
           onSelectFragment={selectFragment}
         />
@@ -508,6 +525,9 @@ export function SubmissionPairPage() {
           submissionId={b}
           fragments={fragments}
           selectedFragment={active}
+          files={pair.filesB}
+          fileId={current.b}
+          onFileChange={id => changeFile("b", id)}
           side="b"
           onSelectFragment={selectFragment}
         />

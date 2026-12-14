@@ -501,8 +501,7 @@ export function AssignmentPage() {
           </h2>
 
           <p className="mb-4 text-sm text-muted">
-            С работами выбранных заданий
-            будет выполняться сравнение.
+            Выбрано {selectedSources.length} из 3 источников для сравнения.
             Изменение источников запускает
             пересчёт сходства, но не анализа ИИ.
           </p>
@@ -547,6 +546,7 @@ export function AssignmentPage() {
                     >
                       <input
                         type="checkbox"
+                        disabled={selectedSources.length >= 3 && !selectedSources.includes(source.id)}
                         checked={selectedSources.includes(
                           source.id,
                         )}

@@ -1,6 +1,6 @@
 # IntegrityLens
 
-Backend для приёма Java-работ и анализа с помощью Structsim и локального AI-детектора. Исходники хранятся в MinIO, задания, очередь и результаты — в PostgreSQL.
+Backend для приёма ZIP-архивов с исходниками Java 17 и анализа с помощью Structsim и локального AI-детектора. Исходники хранятся в MinIO, задания, очередь и результаты — в PostgreSQL.
 
 ## Запуск backend
 
@@ -8,7 +8,7 @@ Backend для приёма Java-работ и анализа с помощью 
 docker compose -f infra/docker-compose.yml up --build -d --wait
 ```
 
-Compose использует новые тома проекта `integritylens-v2`. Flyway применяет схему при первом старте API.
+Compose использует новые тома проекта `integritylens-v3`. Flyway применяет схему при первом старте API.
 
 - [Swagger UI](http://localhost:8080/swagger-ui.html)
 - [OpenAPI](http://localhost:8080/openapi.yaml)

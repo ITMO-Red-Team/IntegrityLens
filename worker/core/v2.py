@@ -64,7 +64,7 @@ def validate_result(job, result):
 
 
 def _real(job, input_dir):
-    from .structsim import DEFAULT_PARAMS, compare_sources
+    from .structsim import DEFAULT_PARAMS, NO_LABELS, compare_sources
 
     if job["methodVersion"] != method_version():
         raise InvalidInput()
@@ -85,6 +85,13 @@ def _real(job, input_dir):
             ]
     else:
         _, scored, failed = compare_sources(sources, params, watch, _targets(job))
+    # A valid declaration without executable code contributes no matches
+    empty = {sid for sid, reason in failed.items() if reason == NO_LABELS}
+    if empty:
+        failed = {sid: reason for sid, reason in failed.items() if sid not in empty}
+        for a, b in _expected_pairs(job):
+            if a in empty or b in empty:
+                scored[a, b] = {"value": 0.0, "details": {}, "fragments": []}
     return params, scored, failed
 
 

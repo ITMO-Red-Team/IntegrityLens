@@ -20,9 +20,7 @@ describe("Target API: исходный Java-код", () => {
       throw new Error("Нет первой тестовой работы");
     }
 
-    const source = await api.getSource(
-      submission.submissionId,
-    );
+    const source = await api.getSource(submission.submissionId, submission.submissionId);
 
     expect(source).toContain(
       "public class BankTransfer",
@@ -48,13 +46,9 @@ describe("Target API: исходный Java-код", () => {
       throw new Error("Нет тестовых работ");
     }
 
-    const firstSource = await api.getSource(
-      first.submissionId,
-    );
+    const firstSource = await api.getSource(first.submissionId, first.submissionId);
 
-    const secondSource = await api.getSource(
-      second.submissionId,
-    );
+    const secondSource = await api.getSource(second.submissionId, second.submissionId);
 
     expect(secondSource).toContain(
       "public class MoneyService",
@@ -68,11 +62,11 @@ describe("Target API: исходный Java-код", () => {
       "00000000-0000-4000-8000-999999999999";
 
     await expect(
-      api.getSource(unknownId),
+      api.getSource(unknownId, unknownId),
     ).rejects.toBeInstanceOf(ApiError);
 
     await expect(
-      api.getSource(unknownId),
+      api.getSource(unknownId, unknownId),
     ).rejects.toMatchObject({
       status: 404,
       code: "NOT_FOUND",

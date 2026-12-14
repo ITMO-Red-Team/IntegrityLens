@@ -18,70 +18,17 @@ import static org.integritylens.api.Models.*;
 
 @Component
 class AnalysisRead {
-    private static final String COUNTS = """
-            with statuses as (
-                select a.id as assignment_id,
-                    case when sim.id is null then 'not_applicable'
-                         when sim.status in ('queued', 'running') then 'pending'
-                         when sim.status <> 'done' or pairs.blocked or not pairs.has_pairs then 'failed'
-                         when pairs.has_score then 'ok'
-                         when pairs.legacy_parse_failure then 'failed'
-                         else 'not_applicable' end as sim_status,
-                    case when ai.id is null or ai.status in ('queued', 'running') then 'pending'
-                         when ai.status = 'done' and result.score is not null then 'ok'
-                         else 'failed' end as ai_status
-                from assignments a
-                join submission_slots slot on slot.assignment_id = a.id
-                join submissions s on s.id = slot.current_submission_id
-                left join analysis_runs sim on sim.assignment_id = a.id and sim.revision = a.similarity_revision
-                    and sim.method = 'structsim'
-                left join lateral (
-                    select count(*) > 0 as has_pairs, count(p.value) > 0 as has_score,
-                        count(*) filter (where p.reason_code = 'NOT_PARSED') > 0 as legacy_parse_failure,
-                        count(*) filter (where p.reason_code <> 'NOT_PARSED'
-                            and (p.reason_code <> 'NOT_PARSED_A' or p.a = s.id)
-                            and (p.reason_code <> 'NOT_PARSED_B' or p.b = s.id)) > 0 as blocked
-                    from similarity_results p
-                    where p.run_id = sim.id and (p.a = s.id or p.b = s.id)
-                ) pairs on true
-                left join analysis_runs ai on ai.submission_id = s.id and ai.method = 'ai'
-                    and ai.method_version = :aiVersion
-                left join ai_results result on result.run_id = ai.id
-                where a.deleted_at is null
-                    and (cast(:teacherId as uuid) is null or a.teacher_id = :teacherId)
-                    and (cast(:assignmentId as uuid) is null or a.id = :assignmentId)
-            )
-            select assignment_id, count(*) as total,
-                count(*) filter (where sim_status <> 'pending' and ai_status <> 'pending') as completed,
-                count(*) filter (where sim_status <> 'pending' and ai_status <> 'pending'
-                    and (sim_status = 'failed' or ai_status = 'failed')) as failed
-            from statuses
-            group by assignment_id
-            """;
-    private static final String SCORES = """
+    private static final String STATUS = """
             with scores as (
-                select s.id, s.student_id, u.full_name, s.submitted_at,
+                select s.id, a.id as assignment_id, s.student_id, u.full_name, s.submitted_at,
+                    s.empty_directories::text, sf.id as sim_file, sf.relative_path as sim_path,
+                    af.id as ai_file, af.relative_path as ai_path,
                     case when sim.id is null then 'not_applicable'
                          when sim.status in ('queued', 'running') then 'pending'
-                         when sim.status <> 'done' or pairs.own_parse_failure
-                             or pairs.other_reason is not null or not pairs.has_pairs then 'failed'
-                         when pairs.value is not null then 'ok'
-                         when pairs.legacy_parse_failure then 'failed'
-                         else 'not_applicable' end as sim_status,
-                    case when pairs.own_parse_failure then 'NOT_PARSED'
-                         when pairs.other_reason is not null then pairs.other_reason
-                         when pairs.legacy_parse_failure and pairs.value is null and exists (
-                             select 1
-                             from similarity_results failed_pair
-                             join similarity_results scored_pair on scored_pair.run_id = failed_pair.run_id
-                                 and scored_pair.value is not null
-                                 and (case when failed_pair.a = s.id then failed_pair.b else failed_pair.a end)
-                                     in (scored_pair.a, scored_pair.b)
-                             where failed_pair.run_id = sim.id and failed_pair.reason_code = 'NOT_PARSED'
-                                 and s.id in (failed_pair.a, failed_pair.b)
-                         ) then 'NOT_PARSED'
-                         when pairs.legacy_parse_failure then 'PAIR_NOT_PARSED'
-                         else coalesce(sim.error_code, 'RESULT_MISSING') end as sim_reason,
+                         when sim.status <> 'done' or input.parse_error_code is not null
+                             or pairs.other_reason is not null or pairs.value is null then 'failed'
+                         else 'ok' end as sim_status,
+                    coalesce(input.parse_error_code, pairs.other_reason, sim.error_code, 'PAIR_NOT_PARSED') as sim_reason,
                     pairs.value as sim_value,
                     case when ai.id is null or ai.status in ('queued', 'running') then 'pending'
                          when ai.status = 'done' and result.score is not null then 'ok'
@@ -94,22 +41,34 @@ class AnalysisRead {
                 join users u on u.id = s.student_id
                 left join analysis_runs sim on sim.assignment_id = a.id and sim.revision = a.similarity_revision
                     and sim.method = 'structsim'
+                left join analysis_run_inputs input on input.run_id = sim.id and input.submission_id = s.id
+                left join submission_files sf on sf.id = input.error_file_id
                 left join lateral (
-                    select max(p.value) as value, count(*) > 0 as has_pairs,
+                    select max(p.value) as value,
                         min(p.reason_code) filter (where p.reason_code not in
-                            ('NOT_PARSED', 'NOT_PARSED_A', 'NOT_PARSED_B', 'NOT_PARSED_BOTH')) as other_reason,
-                        bool_or(p.reason_code = 'NOT_PARSED_BOTH'
-                            or (p.reason_code = 'NOT_PARSED_A' and p.a = s.id)
-                            or (p.reason_code = 'NOT_PARSED_B' and p.b = s.id)) as own_parse_failure,
-                        bool_or(p.reason_code = 'NOT_PARSED') as legacy_parse_failure
+                            ('NOT_PARSED_A', 'NOT_PARSED_B', 'NOT_PARSED_BOTH')) as other_reason
                     from similarity_results p
                     where p.run_id = sim.id and (p.a = s.id or p.b = s.id)
                 ) pairs on true
                 left join analysis_runs ai on ai.submission_id = s.id and ai.method = 'ai'
                     and ai.method_version = :aiVersion
                 left join ai_results result on result.run_id = ai.id
-                where a.id = :assignmentId and (cast(:submissionId as uuid) is null or s.id = :submissionId)
+                left join submission_files af on af.id = result.error_file_id
+                where a.deleted_at is null
+                    and (cast(:teacherId as uuid) is null or a.teacher_id = :teacherId)
+                    and (cast(:assignmentId as uuid) is null or a.id = :assignmentId)
+                    and (cast(:submissionId as uuid) is null or s.id = :submissionId)
             )
+            """;
+    private static final String COUNTS = STATUS + """
+            select assignment_id, count(*) as total,
+                count(*) filter (where sim_status <> 'pending' and ai_status <> 'pending') as completed,
+                count(*) filter (where sim_status <> 'pending' and ai_status <> 'pending'
+                    and (sim_status = 'failed' or ai_status = 'failed')) as failed
+            from scores
+            group by assignment_id
+            """;
+    private static final String SCORES = STATUS + """
             select * from scores
             order by case
                 when :sort = 'ai' and ai_status = 'ok' then ai_value
@@ -138,7 +97,7 @@ class AnalysisRead {
     }
 
     private Map<UUID, Counts> counts(UUID teacher, UUID assignment) {
-        var params = new MapSqlParameterSource().addValue("aiVersion", aiVersion)
+        var params = new MapSqlParameterSource().addValue("aiVersion", aiVersion).addValue("submissionId", null)
                 .addValue("teacherId", teacher).addValue("assignmentId", assignment);
         return jdbc.query(COUNTS, params, rs -> {
             Map<UUID, Counts> counts = new HashMap<>();
@@ -172,14 +131,22 @@ class AnalysisRead {
             return new SubmissionDetail(row.submissionId(), row.studentId(), row.fullName(), row.submittedAt(),
                     row.similarity(), row.ai(),
                     row.ai().status().equals("ok") ? json.readTree(rs.getString("suspicious")) : json.createArrayNode(),
-                    similar(assignment, submission));
+                    similar(assignment, submission), files(submission), json.readTree(rs.getString("empty_directories")));
         }).stream().findFirst().orElseThrow(ApiException::notFound);
     }
 
     private MapSqlParameterSource scoreParams(UUID assignment, UUID submission, String sort, int pageSize, long offset) {
-        return new MapSqlParameterSource().addValue("aiVersion", aiVersion).addValue("assignmentId", assignment)
+        return new MapSqlParameterSource().addValue("aiVersion", aiVersion).addValue("teacherId", null).addValue("assignmentId", assignment)
                 .addValue("submissionId", submission).addValue("sort", sort)
                 .addValue("pageSize", pageSize).addValue("offset", offset);
+    }
+
+    private List<ArchiveFile> files(UUID submission) {
+        return jdbc.query("""
+                select id, relative_path, size_bytes from submission_files
+                where submission_id = :id order by relative_path collate "C"
+                """, Map.of("id", submission), (rs, index) -> new ArchiveFile(
+                rs.getObject("id", UUID.class), rs.getString("relative_path"), rs.getLong("size_bytes")));
     }
 
     private List<SimilarWork> similar(AssignmentRow assignment, UUID submission) {
@@ -228,7 +195,8 @@ class AnalysisRead {
                     fragments.add(new Fragment(fragment.get(reverse ? "b" : "a"), fragment.get(reverse ? "a" : "b")));
                 }
             }
-            return new PairResult(a, b, score, Map.of("structsim", new StructsimResult(score, fragments, details)));
+            return new PairResult(a, b, score, Map.of("structsim", new StructsimResult(score, fragments, details)),
+                    files(a), files(b));
         }).stream().findFirst().orElseThrow(ApiException::notFound);
     }
 
@@ -242,7 +210,8 @@ class AnalysisRead {
             case "ok" -> Score.ok(rs.getDouble(prefix + "_value"));
             case "pending" -> Score.pending();
             case "not_applicable" -> Score.notApplicable();
-            default -> Score.failed(rs.getString(prefix + "_reason"));
+            default -> Score.failed(rs.getString(prefix + "_reason"),
+                    rs.getObject(prefix + "_file", UUID.class), rs.getString(prefix + "_path"));
         };
     }
 

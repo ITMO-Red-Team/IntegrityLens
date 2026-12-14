@@ -1,3 +1,4 @@
+import { zipFile } from "../../test/archive";
 
 import {
   render,
@@ -16,7 +17,7 @@ import { App } from "../../App";
 import { api } from "../../api/target/client";
 import {
   getSubmissionForm,
-  submitJavaFile,
+  submitArchive,
 } from "../../api/target/students";
 import { server } from "../../test/setup";
 
@@ -60,12 +61,11 @@ describe("Путь от сдачи студента к просмотру пре
       "}",
     ].join("\n");
 
-    const receipt = await submitJavaFile(
+    const receipt = await submitArchive(
       token,
-      new File(
+      zipFile(
         [source],
-        "IntegrationSolution.java",
-        { type: "text/plain" },
+        "IntegrationSolution.zip",
       ),
     );
 

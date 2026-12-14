@@ -226,6 +226,10 @@ export const assignmentWriteHandlers = [
         );
       }
 
+      if (sourceAssignmentIds.length > 3) {
+        return apiError(422, "SOURCE_LIMIT_EXCEEDED", "Можно выбрать не более 3 заданий-источников.");
+      }
+
       if (
         sourceAssignmentIds.some(
           (id) =>
@@ -489,6 +493,10 @@ export const assignmentWriteHandlers = [
           "VALIDATION_ERROR",
           "Некорректный список источников.",
         );
+      }
+
+      if (sources.length > 3) {
+        return apiError(422, "SOURCE_LIMIT_EXCEEDED", "Можно выбрать не более 3 заданий-источников.");
       }
 
       if (

@@ -11,7 +11,7 @@ export type SubmissionForm =
 export type SubmissionReceipt =
   components["schemas"]["SubmissionReceipt"];
 
-export const MAX_JAVA_BYTES = 1_000_000;
+export const MAX_ARCHIVE_BYTES = 10_000_000;
 
 const BASE =
   (import.meta.env.VITE_API_BASE as string | undefined) || "";
@@ -31,39 +31,21 @@ export async function getSubmissionForm(
   );
 }
 
-export async function validateJavaFile(
-  file: File,
-): Promise<string | null> {
-  if (!file.name.endsWith(".java")) {
-    return "Допустим только файл с расширением .java.";
+export function validateArchive(file: File, maxBytes = MAX_ARCHIVE_BYTES): string | null {
+  if (!file.name.endsWith(".zip")) {
+    return "Допустим только файл с расширением .zip.";
   }
-
-  if (file.size === 0) {
-    return "Файл пуст. Выберите непустой Java-файл.";
-  }
-
-  if (file.size > MAX_JAVA_BYTES) {
-    return "Размер файла превышает 1 МБ.";
-  }
-
-  try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-
-    new TextDecoder("utf-8", {
-      fatal: true,
-    }).decode(bytes);
-  } catch {
-    return "Файл должен быть в кодировке UTF-8.";
-  }
-
+  if (!file.size) return "Выберите непустой ZIP-архив.";
+  if (file.size > maxBytes) return "Превышен допустимый размер ZIP-архива.";
   return null;
 }
 
-export async function submitJavaFile(
+export async function submitArchive(
   token: string,
   file: File,
+  maxBytes = MAX_ARCHIVE_BYTES,
 ): Promise<SubmissionReceipt> {
-  const validationError = await validateJavaFile(file);
+  const validationError = validateArchive(file, maxBytes);
 
   if (validationError) {
     throw new ApiError(

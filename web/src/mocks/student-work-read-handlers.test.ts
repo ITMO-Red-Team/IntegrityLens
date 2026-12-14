@@ -1,3 +1,4 @@
+import { zipFile } from "../test/archive";
 
 import {
   describe,
@@ -8,21 +9,20 @@ import {
 import { api } from "../api/target/client";
 
 import {
-  submitJavaFile,
+  submitArchive,
 } from "../api/target/students";
 
 import {
   DEMO_STUDENT_ID,
 } from "./student-submission-store";
 
-function javaFile(
+function archiveFile(
   source: string,
-  name = "Solution.java",
+  name = "Solution.zip",
 ): File {
-  return new File(
+  return zipFile(
     [source],
     name,
-    { type: "text/plain" },
   );
 }
 
@@ -63,9 +63,9 @@ describe("Чтение студенческих работ", () => {
       "}",
     ].join("\n");
 
-    const receipt = await submitJavaFile(
+    const receipt = await submitArchive(
       token,
-      javaFile(source),
+      archiveFile(source),
     );
 
     const detail = await api.getSubmission(
@@ -93,7 +93,7 @@ describe("Чтение студенческих работ", () => {
     expect(detail.similar).toEqual([]);
 
     expect(
-      await api.getSource(receipt.submissionId),
+      await api.getSource(receipt.submissionId, receipt.submissionId),
     ).toBe(source);
   });
 
@@ -101,9 +101,9 @@ describe("Чтение студенческих работ", () => {
     const first = await createAssignment();
     const second = await createAssignment();
 
-    const receipt = await submitJavaFile(
+    const receipt = await submitArchive(
       first.token,
-      javaFile("public class Example {}"),
+      archiveFile("public class Example {}"),
     );
 
     await expect(
@@ -123,9 +123,9 @@ describe("Чтение студенческих работ", () => {
       token,
     } = await createAssignment();
 
-    const first = await submitJavaFile(
+    const first = await submitArchive(
       token,
-      javaFile("public class First {}"),
+      archiveFile("public class First {}"),
     );
 
     await api.resetStudentAttempt(
@@ -134,13 +134,13 @@ describe("Чтение студенческих работ", () => {
       first.submissionId,
     );
 
-    const second = await submitJavaFile(
+    const second = await submitArchive(
       token,
-      javaFile("public class Second {}"),
+      archiveFile("public class Second {}"),
     );
 
     expect(
-      await api.getSource(second.submissionId),
+      await api.getSource(second.submissionId, second.submissionId),
     ).toBe("public class Second {}");
 
     await expect(
@@ -153,7 +153,7 @@ describe("Чтение студенческих работ", () => {
     });
 
     await expect(
-      api.getSource(first.submissionId),
+      api.getSource(first.submissionId, first.submissionId),
     ).rejects.toMatchObject({
       status: 404,
     });

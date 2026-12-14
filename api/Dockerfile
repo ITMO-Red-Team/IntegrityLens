@@ -1,7 +1,8 @@
 FROM maven:3.9.11-eclipse-temurin-25 AS dependencies
 WORKDIR /build
 COPY api/pom.xml api/pom.xml
-RUN mvn -f api/pom.xml dependency:go-offline -q
+ARG JAVA_BUILD_OPTS=""
+RUN MAVEN_OPTS="$JAVA_BUILD_OPTS" mvn -f api/pom.xml dependency:go-offline -q
 
 FROM eclipse-temurin:25-jdk AS build
 COPY --from=dependencies /usr/share/maven /usr/share/maven

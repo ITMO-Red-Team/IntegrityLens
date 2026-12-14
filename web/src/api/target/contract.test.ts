@@ -1,3 +1,4 @@
+import { zipFile } from "../../test/archive";
 
 import {
   describe,
@@ -17,8 +18,8 @@ import { api } from "./client";
 import { authApi } from "./auth";
 
 import {
-  submitJavaFile,
-  validateJavaFile,
+  submitArchive,
+  validateArchive,
 } from "./students";
 
 const ASSIGNMENT_ID =
@@ -36,16 +37,16 @@ const OTHER_ID =
 describe("HTTP-контракты нового API", () => {
   it("preserves the source BOM for AI byte offsets", async () => {
     const source = "\uFEFFclass Example { /* Привет */ }\r\n";
-    server.use(http.get("*/api/submissions/:id/source", () =>
+    server.use(http.get("*/api/submissions/:id/files/:fileId", () =>
       new HttpResponse(new TextEncoder().encode(source), {
         headers: { "Content-Type": "text/plain; charset=utf-8" },
       }),
     ));
-    expect(await api.getSource(SUBMISSION_ID)).toBe(source);
+    expect(await api.getSource(SUBMISSION_ID, SUBMISSION_ID)).toBe(source);
   });
 
   it("rejects uppercase extensions just like the backend", async () => {
-    expect(await validateJavaFile(new File(["class Example {}"], "Example.JAVA"))).not.toBeNull();
+    expect(validateArchive(zipFile(["class Example {}"], "Example.ZIP"))).not.toBeNull();
   });
 
   it("отправляет регистрацию и вход по OpenAPI", async () => {
@@ -258,7 +259,7 @@ describe("HTTP-контракты нового API", () => {
     expect(result.b).toBe(SUBMISSION_ID);
   });
 
-  it("отправляет ровно один Java-файл как multipart", async () => {
+  it("отправляет ровно один ZIP-архив как multipart", async () => {
     const requests = vi.fn();
 
     server.use(
@@ -300,13 +301,9 @@ describe("HTTP-контракты нового API", () => {
       ),
     );
 
-    const receipt = await submitJavaFile(
+    const receipt = await submitArchive(
       "test-token",
-      new File(
-        ["public class Solution {}\n"],
-        "Solution.java",
-        { type: "text/plain" },
-      ),
+      zipFile(["public class Solution {}"], "Solution.zip"),
     );
 
     expect(receipt.submissionId).toBe(
@@ -320,7 +317,7 @@ describe("HTTP-контракты нового API", () => {
     expect(request).toMatchObject({
       token: "test-token",
       count: 1,
-      name: "Solution.java",
+      name: "Solution.zip",
     });
 
     expect(

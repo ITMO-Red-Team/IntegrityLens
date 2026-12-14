@@ -5,6 +5,7 @@ import {
   useState,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { ArchiveTree } from "./ArchiveTree";
 import { Link, useParams } from "react-router-dom";
 
 import { api, ApiError } from "../../api/target/client";
@@ -90,6 +91,7 @@ function CodePane({
     }
 
     const fragment = fragments[selectedFragment];
+    if (fragment?.[side].fileId !== fileId) return;
     const firstLine = fragment?.[side].startLine;
 
     if (
@@ -117,6 +119,8 @@ function CodePane({
   }, [
     selectedFragment,
     sourceQuery.isSuccess,
+    sourceQuery.data,
+    fileId,
     fragments,
     side,
   ]);
@@ -137,6 +141,7 @@ function CodePane({
           {files.map(file => <option key={file.fileId} value={file.fileId}>{file.relativePath}</option>)}
         </select>
       </div>
+      <ArchiveTree files={files} selected={fileId} onSelect={onFileChange} label={`Дерево файлов ${label}`} />
 
       {sourceQuery.isPending && (
         <p role="status" className="p-5 text-muted">
@@ -472,8 +477,7 @@ export function SubmissionPairPage() {
           role="alert"
           className="panel p-4 text-red-700"
         >
-          {pair.score.reason?.message ??
-            "Не удалось выполнить анализ сходства."}
+          {pair.score.reason ? `${pair.score.reason.code} · ${pair.score.reason.message}${pair.score.reason.relativePath ? ` · ${pair.score.reason.relativePath}` : ""}` : "Не удалось выполнить анализ сходства."}
         </p>
       )}
 

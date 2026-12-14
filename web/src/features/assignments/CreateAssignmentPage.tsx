@@ -1,3 +1,4 @@
+import { MAX_SOURCES, toggleSourceId } from "./sourceSelection";
 
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -26,9 +27,7 @@ export function CreateAssignmentPage() {
 
   function toggleSource(id: string) {
     setSourceIds((previous) =>
-      previous.includes(id)
-        ? previous.filter((item) => item !== id)
-        : [...previous, id],
+      toggleSourceId(previous, id),
     );
   }
 
@@ -39,7 +38,7 @@ export function CreateAssignmentPage() {
 
     const normalizedTitle = title.trim();
 
-    if (!normalizedTitle || normalizedTitle.length > 200) {
+    if (!normalizedTitle || normalizedTitle.length > 200 || sourceIds.length > MAX_SOURCES) {
       return;
     }
 
@@ -96,8 +95,13 @@ export function CreateAssignmentPage() {
             </legend>
 
             <p className="mb-3 mt-1 text-sm text-muted">
-              Выбрано {sourceIds.length} из 3 источников для сравнения.
+              Выбрано {sourceIds.length} из {MAX_SOURCES} источников для сравнения.
             </p>
+            {sourceIds.length >= MAX_SOURCES && (
+              <p role="status" className="mb-3 text-sm text-muted">
+                Достигнут лимит источников. Снимите отметку с одного задания, чтобы выбрать другое.
+              </p>
+            )}
 
             {assignmentsQuery.isPending && (
               <p role="status" className="py-4 text-muted">
@@ -141,7 +145,7 @@ export function CreateAssignmentPage() {
                     >
                       <input
                         type="checkbox"
-                        disabled={sourceIds.length >= 3 && !sourceIds.includes(assignment.id)}
+                        disabled={sourceIds.length >= MAX_SOURCES && !sourceIds.includes(assignment.id)}
                         checked={sourceIds.includes(
                           assignment.id,
                         )}
@@ -185,7 +189,7 @@ export function CreateAssignmentPage() {
                 createAssignment.isPending ||
                 assignmentsQuery.isPending ||
                 assignmentsQuery.isError ||
-                title.trim().length === 0
+                title.trim().length === 0 || sourceIds.length > MAX_SOURCES
               }
             >
               {createAssignment.isPending

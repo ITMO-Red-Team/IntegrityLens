@@ -36,6 +36,7 @@ export function StudentSubmissionPage() {
 
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState("");
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [receipt, setReceipt] =
     useState<SubmissionReceipt | null>(null);
 
@@ -57,9 +58,11 @@ export function StudentSubmissionPage() {
       });
     },
 
-    onError: (error) => {
-      if (!(error instanceof ApiError) || error.status === 409) {
-        void formQuery.refetch();
+    onError: async (error) => {
+      if (!(error instanceof ApiError) || error.status === 409 || error.status >= 500) {
+        setNeedsVerification(true);
+        const checked = await formQuery.refetch();
+        if (checked.isSuccess) setNeedsVerification(false);
       }
     },
   });
@@ -107,7 +110,10 @@ export function StudentSubmissionPage() {
         <button
           type="button"
           className="btn btn-primary"
-          onClick={() => void formQuery.refetch()}
+          onClick={async () => {
+            const checked = await formQuery.refetch();
+            if (checked.isSuccess) setNeedsVerification(false);
+          }}
         >
           Повторить
         </button>
@@ -206,7 +212,7 @@ export function StudentSubmissionPage() {
           </h2>
 
           <p className="mb-5 text-sm text-muted">
-            Один ZIP до {(form.limits?.maxArchiveSizeBytes ?? 10000000) / 1000000} МБ. Только .java в UTF-8 и каталоги, Java 17.
+            Один ZIP до {(form.limits?.maxArchiveSizeBytes ?? 10000000) / 1000000} МБ. Только .java в UTF-8 и каталоги, Java {form.limits?.javaVersion ?? 17}. Хотя бы один непустой Java-исходник.
           </p>
 
           {form.limits && (
@@ -227,7 +233,7 @@ export function StudentSubmissionPage() {
             </p>
           )}
 
-          <label className="mb-4 flex flex-col gap-2">
+          <label className="mb-4 flex flex-col gap-2 rounded-xl border-2 border-dashed border-line bg-sunk p-5">
             <span className="font-medium">
               ZIP-архив
             </span>
@@ -236,11 +242,15 @@ export function StudentSubmissionPage() {
               type="file"
               accept=".zip"
               className="field w-full"
-              disabled={submission.isPending}
+              disabled={submission.isPending || needsVerification}
               onChange={(event) => {
-                void selectFile(
-                  event.target.files?.[0] ?? null,
-                );
+                const files = event.target.files;
+                if (files && files.length > 1) {
+                  selectFile(null);
+                  setFileError("Разрешён только один ZIP-архив.");
+                  return;
+                }
+                selectFile(files?.[0] ?? null);
               }}
             />
           </label>
@@ -259,17 +269,28 @@ export function StudentSubmissionPage() {
 
           {submission.isError && (
             <p role="alert" className="mb-4 text-red-700">
+              {submission.error instanceof ApiError && <strong>{submission.error.code} · </strong>}
               {errorMessage(submission.error)}
+              <span className="block text-sm">Архив не подтверждён. При отклонении попытка не расходуется.</span>
             </p>
           )}
 
+          {needsVerification && (
+            <div className="mb-4" role="status">
+              Не удалось подтвердить состояние сдачи. Перед повторной отправкой проверьте его.
+              <button type="button" className="btn ml-2" disabled={formQuery.isFetching} onClick={async () => {
+                const checked = await formQuery.refetch();
+                if (checked.isSuccess) setNeedsVerification(false);
+              }}>Проверить состояние</button>
+            </div>
+          )}
           <button
             type="button"
             className="btn btn-primary"
             disabled={
               !file ||
               !!fileError ||
-              submission.isPending
+              submission.isPending || needsVerification || formQuery.isFetching
             }
             onClick={() => {
               if (file) submission.mutate(file);

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ArchiveTree } from "./ArchiveTree";
 
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
@@ -57,7 +58,7 @@ function ScoreCard({
       {score.status === "failed" &&
         score.reason?.message && (
           <p className="mt-2 text-sm text-red-700">
-            {score.reason.message} {score.reason.relativePath}
+            {score.reason.code} · {score.reason.message} {score.reason.relativePath}
           </p>
         )}
     </section>
@@ -83,7 +84,7 @@ function SourceCode({
   suspicious: SuspiciousRange[];
 }) {
   const bytes = new TextEncoder().encode(source);
-  const decoder = new TextDecoder("utf-8");
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
   const boundaries = new Set<number>([
     0,
@@ -138,7 +139,7 @@ function SourceCode({
         key={`${start}-${end}`}
         className={
           isSuspicious
-            ? "rounded-sm bg-amber-200 text-amber-950"
+            ? "rounded-sm bg-violet-200 text-violet-950"
             : undefined
         }
         data-suspicious={
@@ -299,7 +300,7 @@ export function SubmissionPage() {
       </nav>
 
       <h1 className="text-2xl font-semibold">
-        Работа
+        Работа {anonymousSubmissionLabel(submissionId)}
       </h1>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -326,6 +327,7 @@ export function SubmissionPage() {
               {submission.emptyDirectories.map(dir => <option key={dir} disabled>{dir}/</option>)}
             </select>
           </div>
+          <ArchiveTree files={files} emptyDirectories={submission.emptyDirectories} selected={fileId} onSelect={setSelectedFile} label="Дерево файлов работы" />
 
           {sourceQuery.isPending && (
             <div

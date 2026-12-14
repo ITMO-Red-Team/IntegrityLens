@@ -68,6 +68,7 @@ export async function submitArchive(
   );
 
   if (!response.ok) {
+    let details: Record<string, unknown> = {};
     let code = `HTTP_${response.status}`;
     let message =
       `Сервер вернул ошибку ${response.status}`;
@@ -76,6 +77,7 @@ export async function submitArchive(
       const body = (await response.json()) as {
         code?: string;
         message?: string;
+        details?: Record<string, unknown>;
       };
 
       if (typeof body.code === "string") {
@@ -85,6 +87,7 @@ export async function submitArchive(
       if (typeof body.message === "string") {
         message = body.message;
       }
+      if (body.details && typeof body.details === "object") details = body.details;
     } catch {
     }
 
@@ -92,6 +95,7 @@ export async function submitArchive(
       response.status,
       code,
       message,
+      details,
     );
   }
 

@@ -1,9 +1,6 @@
 
 import type { components } from "./schema";
-import {
-  apiRequest,
-  ApiError,
-} from "./client";
+import { apiRequest, ApiError } from "./client";
 
 export type SubmissionForm =
   components["schemas"]["SubmissionForm"];
@@ -31,12 +28,22 @@ export async function getSubmissionForm(
   );
 }
 
-export function validateArchive(file: File, maxBytes = MAX_ARCHIVE_BYTES): string | null {
+export function validateArchive(
+  file: File,
+  maxBytes = MAX_ARCHIVE_BYTES,
+): string | null {
   if (!file.name.endsWith(".zip")) {
     return "Допустим только файл с расширением .zip.";
   }
-  if (!file.size) return "Выберите непустой ZIP-архив.";
-  if (file.size > maxBytes) return "Превышен допустимый размер ZIP-архива.";
+
+  if (!file.size) {
+    return "Выберите непустой ZIP-архив.";
+  }
+
+  if (file.size > maxBytes) {
+    return "Превышен допустимый размер ZIP-архива.";
+  }
+
   return null;
 }
 
@@ -58,24 +65,22 @@ export async function submitArchive(
   const data = new FormData();
   data.append("file", file);
 
-  const response = await fetch(
-    submissionUrl(token),
-    {
-      method: "POST",
-      credentials: "same-origin",
-      body: data,
-    },
-  );
+  const response = await fetch(submissionUrl(token), {
+    method: "POST",
+    credentials: "same-origin",
+    body: data,
+  });
 
   if (!response.ok) {
+    let details: Record<string, unknown> = {};
     let code = `HTTP_${response.status}`;
-    let message =
-      `Сервер вернул ошибку ${response.status}`;
+    let message = `Сервер вернул ошибку ${response.status}`;
 
     try {
       const body = (await response.json()) as {
         code?: string;
         message?: string;
+        details?: Record<string, unknown>;
       };
 
       if (typeof body.code === "string") {
@@ -85,6 +90,10 @@ export async function submitArchive(
       if (typeof body.message === "string") {
         message = body.message;
       }
+
+      if (body.details && typeof body.details === "object") {
+        details = body.details;
+      }
     } catch {
     }
 
@@ -92,6 +101,7 @@ export async function submitArchive(
       response.status,
       code,
       message,
+      details,
     );
   }
 

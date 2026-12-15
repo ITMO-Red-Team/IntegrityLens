@@ -196,7 +196,8 @@ class Worker:
                 if self.method == "structsim":
                     row["lines"] = len(data.splitlines())
                     files[fid] = row
-                    inputs.append({"id": fid, "language": "java", "files": ["source.java"], "scope": row["scope"]})
+                    inputs.append({"id": fid, "archive": str(row["submission_id"]), "language": "java",
+                                   "files": ["source.java"], "scope": row["scope"]})
                 else:
                     sources[fid] = data
                     inputs.append({"submissionId": fid, "path": path})

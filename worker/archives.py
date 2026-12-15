@@ -7,6 +7,8 @@ def similarity(result, files):
     errors = {}
     pairs = {(a, b): {"a": a, "b": b, "value": None, "details": {}, "fragments": []}
              for a, b in combinations(sorted(scopes), 2) if "target" in (scopes[a], scopes[b])}
+    # Значение пары архивов — покрытие меток, посчитанное движком (result.archives).
+    archive_scores = {(p["a"], p["b"]): p for p in result["archives"]}
 
     for match in result["pairs"]:
         left, right = match["a"], match["b"]
@@ -27,8 +29,6 @@ def similarity(result, files):
             a, b = b, a
             sides = ("b", "a")
         pair = pairs[a, b]
-        if pair["value"] is None or match["value"] > pair["value"]:
-            pair.update(value=match["value"], details=match["details"])
         for fragment in match["fragments"]:
             linked = {}
             for side, source in zip(("a", "b"), sides):
@@ -43,8 +43,11 @@ def similarity(result, files):
         if a in errors or b in errors:
             side = "BOTH" if a in errors and b in errors else "A" if a in errors else "B"
             pair.update(value=None, reason={"code": "NOT_PARSED_" + side}, fragments=[], details={})
-        elif pair["value"] is None:
-            raise ValueError("Missing comparison")
+        else:
+            scored = archive_scores.get((a, b))
+            if scored is None:
+                raise ValueError("Missing comparison")
+            pair.update(value=scored["value"], details=scored["details"])
     return {"params": result["params"], "pairs": list(pairs.values()), "errors": errors}
 
 

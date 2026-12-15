@@ -1,6 +1,10 @@
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 
 import { ApiError } from "../../api/target/client";
@@ -8,6 +12,7 @@ import {
   getSubmissionForm,
   submitArchive,
   validateArchive,
+  MAX_ARCHIVE_BYTES,
   type SubmissionReceipt,
 } from "../../api/target/students";
 
@@ -36,6 +41,9 @@ export function StudentSubmissionPage() {
 
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState("");
+  const [needsVerification, setNeedsVerification] =
+    useState(false);
+
   const [receipt, setReceipt] =
     useState<SubmissionReceipt | null>(null);
 
@@ -48,33 +56,61 @@ export function StudentSubmissionPage() {
 
   const submission = useMutation({
     mutationFn: (selectedFile: File) =>
-      submitArchive(token!, selectedFile, formQuery.data?.limits?.maxArchiveSizeBytes),
+      submitArchive(
+        token!,
+        selectedFile,
+        formQuery.data?.limits?.maxArchiveSizeBytes,
+      ),
 
     onSuccess: (result) => {
       setReceipt(result);
+      setNeedsVerification(false);
+
       void queryClient.invalidateQueries({
         queryKey: ["target", "student-form", token ?? ""],
       });
     },
 
-    onError: (error) => {
-      if (!(error instanceof ApiError) || error.status === 409) {
-        void formQuery.refetch();
+    onError: async (error) => {
+      if (
+        !(error instanceof ApiError) ||
+        error.status === 409 ||
+        error.status >= 500
+      ) {
+        setNeedsVerification(true);
+
+        const checked = await formQuery.refetch();
+
+        if (checked.isSuccess) {
+          setNeedsVerification(false);
+        }
       }
     },
   });
 
-  function selectFile(
-    selected: File | null,
-  ) {
+  function selectFile(selected: File | null) {
     setFile(selected);
     setFileError("");
     submission.reset();
 
-    if (!selected) return;
+    if (!selected) {
+      return;
+    }
 
-    const problem = validateArchive(selected, formQuery.data?.limits?.maxArchiveSizeBytes);
+    const problem = validateArchive(
+      selected,
+      formQuery.data?.limits?.maxArchiveSizeBytes,
+    );
+
     setFileError(problem ?? "");
+  }
+
+  async function verifySubmission() {
+    const checked = await formQuery.refetch();
+
+    if (checked.isSuccess) {
+      setNeedsVerification(false);
+    }
   }
 
   if (!token) {
@@ -107,7 +143,8 @@ export function StudentSubmissionPage() {
         <button
           type="button"
           className="btn btn-primary"
-          onClick={() => void formQuery.refetch()}
+          disabled={formQuery.isFetching}
+          onClick={() => void verifySubmission()}
         >
           Повторить
         </button>
@@ -117,6 +154,9 @@ export function StudentSubmissionPage() {
 
   const form = formQuery.data;
   const accepted = receipt ?? form.currentSubmission;
+
+  const maxArchiveBytes =
+    form.limits?.maxArchiveSizeBytes ?? MAX_ARCHIVE_BYTES;
 
   if (receipt) {
     return (
@@ -132,9 +172,7 @@ export function StudentSubmissionPage() {
           Работа принята
         </h1>
 
-        <p className="mb-2">
-          {form.title}
-        </p>
+        <p className="mb-2">{form.title}</p>
 
         <p className="mb-5 text-sm text-muted">
           Отправлено: {formatDate(receipt.submittedAt)}
@@ -152,6 +190,8 @@ export function StudentSubmissionPage() {
           onClick={() => {
             setReceipt(null);
             setFile(null);
+            setFileError("");
+            submission.reset();
           }}
         >
           К странице задания
@@ -194,7 +234,8 @@ export function StudentSubmissionPage() {
           <button
             type="button"
             className="btn mt-5"
-            onClick={() => void formQuery.refetch()}
+            disabled={formQuery.isFetching}
+            onClick={() => void verifySubmission()}
           >
             Проверить доступность повторной сдачи
           </button>
@@ -206,15 +247,34 @@ export function StudentSubmissionPage() {
           </h2>
 
           <p className="mb-5 text-sm text-muted">
-            Один ZIP до {(form.limits?.maxArchiveSizeBytes ?? 10000000) / 1000000} МБ. Только .java в UTF-8 и каталоги, Java 17.
+            Один ZIP до {maxArchiveBytes / 1_000_000} МБ.
+            Только .java в UTF-8 и каталоги,
+            Java {form.limits?.javaVersion ?? 17}.
+            Хотя бы один непустой Java-исходник.
           </p>
 
           {form.limits && (
             <details className="mb-4 text-sm">
-              <summary>Ограничения распаковки</summary>
-              До {form.limits.maxEntries} записей, глубина до {form.limits.maxDepth}.
-              Один файл до {form.limits.maxFileSizeBytes} байт,
-              всего до {form.limits.maxUncompressedSizeBytes} байт.
+              <summary className="cursor-pointer font-medium">
+                Ограничения распаковки
+              </summary>
+
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-muted">
+                <li>
+                  До {form.limits.maxEntries} записей в архиве.
+                </li>
+                <li>
+                  Глубина вложенности до {form.limits.maxDepth}.
+                </li>
+                <li>
+                  Размер одного файла до{" "}
+                  {form.limits.maxFileSizeBytes} байт.
+                </li>
+                <li>
+                  Общий размер после распаковки до{" "}
+                  {form.limits.maxUncompressedSizeBytes} байт.
+                </li>
+              </ul>
             </details>
           )}
 
@@ -227,26 +287,34 @@ export function StudentSubmissionPage() {
             </p>
           )}
 
-          <label className="mb-4 flex flex-col gap-2">
-            <span className="font-medium">
-              ZIP-архив
-            </span>
+          <label className="mb-4 flex flex-col gap-2 rounded-xl border-2 border-dashed border-line bg-sunk p-5">
+            <span className="font-medium">ZIP-архив</span>
 
             <input
               type="file"
               accept=".zip"
               className="field w-full"
-              disabled={submission.isPending}
+              disabled={
+                submission.isPending || needsVerification
+              }
               onChange={(event) => {
-                void selectFile(
-                  event.target.files?.[0] ?? null,
-                );
+                const files = event.target.files;
+
+                if (files && files.length > 1) {
+                  selectFile(null);
+                  setFileError(
+                    "Разрешён только один ZIP-архив.",
+                  );
+                  return;
+                }
+
+                selectFile(files?.[0] ?? null);
               }}
             />
           </label>
 
           {file && (
-            <p className="mb-3 font-mono text-sm">
+            <p className="mb-3 font-mono text-sm wrap-anywhere">
               {file.name} · {file.size} байт
             </p>
           )}
@@ -258,9 +326,41 @@ export function StudentSubmissionPage() {
           )}
 
           {submission.isError && (
-            <p role="alert" className="mb-4 text-red-700">
-              {errorMessage(submission.error)}
-            </p>
+            <div role="alert" className="mb-4 text-red-700">
+              {submission.error instanceof ApiError && (
+                <strong className="block text-sm">
+                  {submission.error.code}
+                </strong>
+              )}
+
+              <p>{errorMessage(submission.error)}</p>
+
+              <p className="mt-1 text-sm">
+                Архив не подтверждён.
+                При отклонении попытка не расходуется.
+              </p>
+            </div>
+          )}
+
+          {needsVerification && (
+            <div
+              className="mb-4 rounded-md bg-sunk p-3 text-sm"
+              role="status"
+            >
+              <p className="mb-2">
+                Не удалось подтвердить состояние сдачи.
+                Перед повторной отправкой проверьте его.
+              </p>
+
+              <button
+                type="button"
+                className="btn"
+                disabled={formQuery.isFetching}
+                onClick={() => void verifySubmission()}
+              >
+                Проверить состояние
+              </button>
+            </div>
           )}
 
           <button
@@ -269,10 +369,14 @@ export function StudentSubmissionPage() {
             disabled={
               !file ||
               !!fileError ||
-              submission.isPending
+              submission.isPending ||
+              needsVerification ||
+              formQuery.isFetching
             }
             onClick={() => {
-              if (file) submission.mutate(file);
+              if (file) {
+                submission.mutate(file);
+              }
             }}
           >
             {submission.isPending

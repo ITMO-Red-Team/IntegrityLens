@@ -181,7 +181,8 @@ class Worker:
                 fid = str(row["id"])
                 row["lines"] = len(data.splitlines())
                 files[fid] = row
-                inputs.append({"id": fid, "language": "java", "files": ["source.java"], "scope": row["scope"]})
+                inputs.append({"id": fid, "archive": str(row["submission_id"]), "language": "java",
+                               "files": ["source.java"], "scope": row["scope"]})
             job.update(method="structsim", revision=run["revision"], submissions=inputs)
             v2.validate_job(job)
 

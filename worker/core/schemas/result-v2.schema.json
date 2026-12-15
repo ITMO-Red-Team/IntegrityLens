@@ -2,9 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["contract", "runId", "revision", "method", "methodVersion", "params", "pairs"],
+  "required": ["contract", "runId", "revision", "method", "methodVersion", "params", "pairs", "archives"],
   "properties": {
-    "contract": {"const": "integritylens.core/2"},
+    "contract": {"const": "integritylens.core/3"},
     "runId": {"type": "string", "format": "uuid"},
     "revision": {"type": "integer", "minimum": 0},
     "method": {"const": "structsim"},
@@ -42,6 +42,20 @@
               "message": {"type": "string", "minLength": 1}
             }
           }
+        }
+      }
+    },
+    "archives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["a", "b", "value", "details"],
+        "properties": {
+          "a": {"type": "string", "format": "uuid"},
+          "b": {"type": "string", "format": "uuid"},
+          "value": {"type": "number", "minimum": 0, "maximum": 1},
+          "details": {"type": "object", "additionalProperties": {"type": "number"}}
         }
       }
     }

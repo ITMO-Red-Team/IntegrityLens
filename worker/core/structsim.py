@@ -105,7 +105,7 @@ def _reference_scores(programs, pairs, min_tile):
         shown = [native.ShownTile(tile, first.span_of(tile.start_a, tile.length),
                                   second.span_of(tile.start_b, tile.length))
                  for tile in tiles.tiles_of(first, second, min_tile)]
-        scores[a, b] = (measures, _fragments(shown))
+        scores[a, b] = (measures, _fragments(shown), tuple(shown))
     return scores
 
 
@@ -114,7 +114,7 @@ def _native_scores(programs, ids, min_tile, threads, targets):
     pairs = native.score_all([programs[sid] for sid in ids], min_tile=min_tile, threads=threads, targets=flags)
     return {(ids[pair.a], ids[pair.b]): ({"order": pair.order, "shingle": pair.shingle, "blocks": pair.blocks,
                                           "combined": pair.combined, "containment": pair.containment,
-                                          "final": pair.final}, _fragments(pair.tiles))
+                                          "final": pair.final}, _fragments(pair.tiles), tuple(pair.tiles))
             for pair in pairs}
 
 
@@ -124,7 +124,13 @@ def comparison_pairs(ids, targets=None):
     return ((a, b) for a, b in combinations(ids, 2) if a in targets or b in targets)
 
 
-def compare_sources(sources, params, watch, targets=None):
+def compare_sources(sources, params, watch, targets=None, groups=None):
+    """Сравнить исходники и, если заданы `groups` (файл → архив), вернуть тайлы.
+
+    Возвращает `(programs, scored, failed, shown_by_pair)`, где `shown_by_pair` —
+    `{(a, b): tuple[ShownTile]}` для каждой пары: тайлы с позициями меток нужны
+    агрегации пар архивов по покрытию.
+    """
     min_tile = positive_int(params, "minTile")
     threads = available_cpus()
     sys.setrecursionlimit(RECURSION_LIMIT)
@@ -138,19 +144,21 @@ def compare_sources(sources, params, watch, targets=None):
     watch.lap("compare")
     z_scores = {}
     if len({sid for pair in scores for sid in pair}) >= contrast.MIN_SET_SIZE:
-        z_scores = contrast.contrast_z({pair: measures["combined"] for pair, (measures, _) in scores.items()})
+        z_scores = contrast.contrast_z({pair: measures["combined"] for pair, (measures, _, _) in scores.items()})
     scored = {}
-    for pair, (measures, fragments) in scores.items():
+    shown_by_pair = {}
+    for pair, (measures, fragments, shown) in scores.items():
+        shown_by_pair[pair] = shown
         details = {key: measures[key] for key in ("order", "shingle", "blocks", "combined", "containment")}
         if pair in z_scores:
             details["contrastZ"] = z_scores[pair]
         scored[pair] = {"value": measures["final"], "details": details, "fragments": fragments}
-    return programs, scored, failed
+    return programs, scored, failed, shown_by_pair
 
 
 def analyze(job, input_dir, artifacts, watch):
     params = merged_params(job, DEFAULT_PARAMS)
-    programs, scored, failed = compare_sources(sources_of(job, input_dir), params, watch)
+    programs, scored, failed, _ = compare_sources(sources_of(job, input_dir), params, watch)
     stats = {sid: {"labels": len(program.labels), "blocks": len(program.blocks)} for sid, program in programs.items()}
     result = assemble(job, METHOD_VERSION, params, scored, failed, stats)
     watch.lap("report")

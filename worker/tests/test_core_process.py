@@ -28,17 +28,26 @@ class CoreProcessTest(unittest.TestCase):
 
     def child_is_gone(self):
         child = int(self.pid_file.read_text())
+        has_proc = Path("/proc/self/stat").is_file()
         for _ in range(100):
             try:
                 os.kill(child, 0)
-            except ProcessLookupError:
+                # Процесс может исчезнуть между проверкой PID и чтением /proc.
+                stat = Path(f"/proc/{child}/stat").read_text() if has_proc else None
+            except (ProcessLookupError, FileNotFoundError):
                 return True
             # Без init зомби некому забрать, но процесс уже убит: это тоже результат.
-            status = Path(f"/proc/{child}/stat")
-            if status.exists() and status.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+            if stat and stat.rsplit(")", 1)[1].split()[0] == "Z":
                 return True
             time.sleep(0.05)
         return False
+
+    def test_child_exits_before_stat_read(self):
+        with mock.patch.object(Path, "is_file", return_value=True), \
+                mock.patch.object(Path, "read_text", side_effect=["123", FileNotFoundError()]), \
+                mock.patch.object(os, "kill") as probe:
+            self.assertTrue(self.child_is_gone())
+            probe.assert_called_once_with(123, 0)
 
     def test_timeout_kills_children_of_core(self):
         from worker.__main__ import RunError

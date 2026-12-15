@@ -128,7 +128,11 @@ test("real backend: registration, submissions, comparison, reset, sources and de
     await teacher.goto(target.url);
     await teacher.getByLabel("Показать ФИО", { exact: true }).check();
     await teacher.getByRole("row").filter({ hasText: "E2E First Student" }).getByRole("button", { name: /Сбросить попытку/ }).click();
+    const resetResponse = teacher.waitForResponse(response =>
+      response.request().method() === "POST" && response.url().endsWith("/reset"),
+    );
     await teacher.getByRole("button", { name: "Подтвердить сброс", exact: true }).click();
+    expect((await resetResponse).status()).toBe(204);
     await first.getByRole("button", { name: "Проверить доступность повторной сдачи" }).click();
     await submit(first, java.replace("42", "45"));
     await teacher.goto(source.url);

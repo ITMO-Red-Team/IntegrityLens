@@ -223,12 +223,17 @@ def main() -> None:
         failed_by_assignment[assignment] = failed_archives
         target_by_assignment[assignment] = target_works
 
+    def best_work(scores: dict[str, float | None], work: str, value: float) -> dict[str, float | None]:
+        """Оценка работы — максимум по её парам; работы-источники не оцениваются."""
+        if work in scores:
+            scores[work] = max(scores[work] or 0.0, value)
+        return scores
+
     old_works: dict[str, dict[str, float | None]] = {}
     new_works: dict[str, dict[str, float | None]] = {}
     old_pairs: dict[str, dict[tuple, float]] = {}
     new_pairs: dict[str, dict[tuple, float]] = {}
     for assignment in old_by_assignment:
-        groups = groups_by_assignment[assignment]
         failed = failed_by_assignment[assignment]
         target_works = target_by_assignment[assignment]
         old_pairs[assignment] = {}
@@ -241,15 +246,15 @@ def main() -> None:
             old_pairs[assignment][a, b] = value
             if a in failed or b in failed:
                 continue
-            old_works[assignment][a] = max(old_works[assignment][a] or 0.0, value)
-            old_works[assignment][b] = max(old_works[assignment][b] or 0.0, value)
+            best_work(old_works[assignment], a, value)
+            best_work(old_works[assignment], b, value)
         for a, b in sorted(new_by_assignment[assignment]):
             value = new_by_assignment[assignment][a, b]["value"]
             new_pairs[assignment][a, b] = value
             if a in failed or b in failed:
                 continue
-            new_works[assignment][a] = max(new_works[assignment][a] or 0.0, value)
-            new_works[assignment][b] = max(new_works[assignment][b] or 0.0, value)
+            best_work(new_works[assignment], a, value)
+            best_work(new_works[assignment], b, value)
         old_pairs[assignment] = {key: value for key, value in old_pairs[assignment].items()
                                  if key[0] not in failed and key[1] not in failed}
         new_pairs[assignment] = {key: value for key, value in new_pairs[assignment].items()

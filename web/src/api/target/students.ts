@@ -1,9 +1,6 @@
 
 import type { components } from "./schema";
-import {
-  apiRequest,
-  ApiError,
-} from "./client";
+import { apiRequest, ApiError } from "./client";
 
 export type SubmissionForm =
   components["schemas"]["SubmissionForm"];
@@ -11,7 +8,7 @@ export type SubmissionForm =
 export type SubmissionReceipt =
   components["schemas"]["SubmissionReceipt"];
 
-export const MAX_JAVA_BYTES = 1_000_000;
+export const MAX_ARCHIVE_BYTES = 10_000_000;
 
 const BASE =
   (import.meta.env.VITE_API_BASE as string | undefined) || "";
@@ -31,39 +28,31 @@ export async function getSubmissionForm(
   );
 }
 
-export async function validateJavaFile(
+export function validateArchive(
   file: File,
-): Promise<string | null> {
-  if (!file.name.endsWith(".java")) {
-    return "Допустим только файл с расширением .java.";
+  maxBytes = MAX_ARCHIVE_BYTES,
+): string | null {
+  if (!file.name.endsWith(".zip")) {
+    return "Допустим только файл с расширением .zip.";
   }
 
-  if (file.size === 0) {
-    return "Файл пуст. Выберите непустой Java-файл.";
+  if (!file.size) {
+    return "Выберите непустой ZIP-архив.";
   }
 
-  if (file.size > MAX_JAVA_BYTES) {
-    return "Размер файла превышает 1 МБ.";
-  }
-
-  try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-
-    new TextDecoder("utf-8", {
-      fatal: true,
-    }).decode(bytes);
-  } catch {
-    return "Файл должен быть в кодировке UTF-8.";
+  if (file.size > maxBytes) {
+    return "Превышен допустимый размер ZIP-архива.";
   }
 
   return null;
 }
 
-export async function submitJavaFile(
+export async function submitArchive(
   token: string,
   file: File,
+  maxBytes = MAX_ARCHIVE_BYTES,
 ): Promise<SubmissionReceipt> {
-  const validationError = await validateJavaFile(file);
+  const validationError = validateArchive(file, maxBytes);
 
   if (validationError) {
     throw new ApiError(
@@ -76,24 +65,22 @@ export async function submitJavaFile(
   const data = new FormData();
   data.append("file", file);
 
-  const response = await fetch(
-    submissionUrl(token),
-    {
-      method: "POST",
-      credentials: "same-origin",
-      body: data,
-    },
-  );
+  const response = await fetch(submissionUrl(token), {
+    method: "POST",
+    credentials: "same-origin",
+    body: data,
+  });
 
   if (!response.ok) {
+    let details: Record<string, unknown> = {};
     let code = `HTTP_${response.status}`;
-    let message =
-      `Сервер вернул ошибку ${response.status}`;
+    let message = `Сервер вернул ошибку ${response.status}`;
 
     try {
       const body = (await response.json()) as {
         code?: string;
         message?: string;
+        details?: Record<string, unknown>;
       };
 
       if (typeof body.code === "string") {
@@ -103,6 +90,10 @@ export async function submitJavaFile(
       if (typeof body.message === "string") {
         message = body.message;
       }
+
+      if (body.details && typeof body.details === "object") {
+        details = body.details;
+      }
     } catch {
     }
 
@@ -110,6 +101,7 @@ export async function submitJavaFile(
       response.status,
       code,
       message,
+      details,
     );
   }
 

@@ -16,6 +16,7 @@ import {
 
 import {
   createMockPair,
+  mockFiles,
   mockSubmissionDetails,
   mockSubmissions,
 } from "./target-fixtures";
@@ -180,6 +181,8 @@ function comparison(
   return {
     a: a.row.submissionId,
     b: b.row.submissionId,
+    filesA: mockFiles(a.row.submissionId),
+    filesB: mockFiles(b.row.submissionId),
     score,
     methods: {
       structsim: {
@@ -208,6 +211,8 @@ function detailFor(
 
   return {
     ...candidate.row,
+    files: mockFiles(candidate.row.submissionId),
+    emptyDirectories: [],
     suspicious: [],
     similar: [],
   };

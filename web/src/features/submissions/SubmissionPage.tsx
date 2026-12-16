@@ -1,4 +1,5 @@
 
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 
@@ -10,7 +11,9 @@ import type {
   SimilarWork,
   SuspiciousRange,
 } from "../../api/target/types";
+
 import { anonymousSubmissionLabel } from "../../lib/labels";
+import { ArchiveTree } from "./ArchiveTree";
 
 function errorMessage(error: unknown): string {
   return error instanceof ApiError
@@ -53,12 +56,21 @@ function ScoreCard({
         {scoreText(score)}
       </div>
 
-      {score.status === "failed" &&
-        score.reason?.message && (
-          <p className="mt-2 text-sm text-red-700">
-            {score.reason.message}
+      {score.status === "failed" && score.reason && (
+        <div className="mt-2 text-sm text-red-700">
+          <p className="font-semibold">
+            {score.reason.code}
           </p>
-        )}
+
+          <p>{score.reason.message}</p>
+
+          {score.reason.relativePath && (
+            <p className="mt-1 break-all font-mono text-xs">
+              Файл: {score.reason.relativePath}
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -82,7 +94,10 @@ function SourceCode({
   suspicious: SuspiciousRange[];
 }) {
   const bytes = new TextEncoder().encode(source);
-  const decoder = new TextDecoder("utf-8");
+
+  const decoder = new TextDecoder("utf-8", {
+    ignoreBOM: true,
+  });
 
   const boundaries = new Set<number>([
     0,
@@ -91,13 +106,13 @@ function SourceCode({
 
   for (const range of suspicious) {
     const start = clamp(
-      range.startIndex,
+      range.startByte,
       0,
       bytes.length,
     );
 
     const end = clamp(
-      range.endIndex,
+      range.endByte,
       0,
       bytes.length,
     );
@@ -112,42 +127,41 @@ function SourceCode({
     (a, b) => a - b,
   );
 
-  const highlighted = sorted.slice(
-    0,
-    -1,
-  ).map((start, index) => {
-    const end = sorted[index + 1];
+  const highlighted = sorted
+    .slice(0, -1)
+    .map((start, index) => {
+      const end = sorted[index + 1];
 
-    if (end === undefined) {
-      return null;
-    }
+      if (end === undefined) {
+        return null;
+      }
 
-    const text = decoder.decode(
-      bytes.slice(start, end),
-    );
+      const text = decoder.decode(
+        bytes.slice(start, end),
+      );
 
-    const isSuspicious = suspicious.some(
-      (range) =>
-        range.startIndex < end &&
-        range.endIndex > start,
-    );
+      const isSuspicious = suspicious.some(
+        (range) =>
+          range.startByte < end &&
+          range.endByte > start,
+      );
 
-    return (
-      <span
-        key={`${start}-${end}`}
-        className={
-          isSuspicious
-            ? "rounded-sm bg-amber-200 text-amber-950"
-            : undefined
-        }
-        data-suspicious={
-          isSuspicious ? "true" : undefined
-        }
-      >
-        {text}
-      </span>
-    );
-  });
+      return (
+        <span
+          key={`${start}-${end}`}
+          className={
+            isSuspicious
+              ? "rounded-sm bg-violet-200 text-violet-950"
+              : undefined
+          }
+          data-suspicious={
+            isSuspicious ? "true" : undefined
+          }
+        >
+          {text}
+        </span>
+      );
+    });
 
   return (
     <pre className="overflow-auto p-4 font-mono text-xs leading-6">
@@ -188,7 +202,9 @@ function SimilarWorks({
             >
               <span className="min-w-0 flex-1">
                 <span className="block wrap-anywhere font-mono text-xs font-semibold text-accent">
-                  {anonymousSubmissionLabel(item.submissionId)}
+                  {anonymousSubmissionLabel(
+                    item.submissionId,
+                  )}
                 </span>
 
                 <span className="block text-sm">
@@ -219,14 +235,28 @@ export function SubmissionPage() {
     submissionId,
   );
 
+  const [selectedFile, setSelectedFile] =
+    useState("");
+
+  const files = submissionQuery.data?.files ?? [];
+
+  const activeFile =
+    files.find(
+      (file) => file.fileId === selectedFile,
+    ) ?? files[0];
+
+  const fileId = activeFile?.fileId;
+
   const sourceQuery = useQuery({
     queryKey: [
       "target",
       "source",
       submissionId ?? "",
+      fileId,
     ],
-    queryFn: () => api.getSource(submissionId!),
-    enabled: !!submissionId,
+    queryFn: () =>
+      api.getSource(submissionId!, fileId!),
+    enabled: !!submissionId && !!fileId,
     retry: false,
   });
 
@@ -240,7 +270,10 @@ export function SubmissionPage() {
 
   if (submissionQuery.isPending) {
     return (
-      <div role="status" className="py-10 text-center text-muted">
+      <div
+        role="status"
+        className="py-10 text-center text-muted"
+      >
         Загружаем работу...
       </div>
     );
@@ -272,6 +305,13 @@ export function SubmissionPage() {
 
   const submission = submissionQuery.data;
 
+  const suspicious =
+    submission.ai.status === "ok"
+      ? submission.suspicious.filter(
+          (range) => range.fileId === fileId,
+        )
+      : [];
+
   return (
     <div className="flex flex-col gap-5">
       <nav className="text-sm text-muted">
@@ -295,7 +335,7 @@ export function SubmissionPage() {
       </nav>
 
       <h1 className="text-2xl font-semibold">
-        Работа
+        Работа {anonymousSubmissionLabel(submissionId)}
       </h1>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -316,9 +356,76 @@ export function SubmissionPage() {
             <h2 className="font-semibold">
               Исходный Java-код
             </h2>
+
+            {files.length > 0 && (
+              <select
+                aria-label="Файлы архива"
+                value={fileId}
+                onChange={(event) =>
+                  setSelectedFile(event.target.value)
+                }
+                className="field mt-3 w-full p-2"
+              >
+                {files.map((file) => (
+                  <option
+                    key={file.fileId}
+                    value={file.fileId}
+                  >
+                    {file.relativePath}
+                  </option>
+                ))}
+
+                {submission.emptyDirectories.map(
+                  (dir) => (
+                    <option key={dir} disabled>
+                      {dir}/
+                    </option>
+                  ),
+                )}
+              </select>
+            )}
           </div>
 
-          {sourceQuery.isPending && (
+          <ArchiveTree
+            files={files}
+            emptyDirectories={
+              submission.emptyDirectories
+            }
+            selected={fileId}
+            onSelect={setSelectedFile}
+            label="Дерево файлов работы"
+          />
+
+          {activeFile && (
+            <div className="border-b border-line bg-sunk p-3">
+              <p className="break-all font-mono text-sm font-semibold">
+                {activeFile.relativePath}
+              </p>
+
+              <p className="mt-1 text-xs text-muted">
+                Размер: {activeFile.sizeBytes} байт
+              </p>
+            </div>
+          )}
+
+          {suspicious.length > 0 && (
+            <div className="flex items-center gap-2 border-b border-line p-3 text-xs">
+              <span
+                aria-hidden="true"
+                className="h-3 w-3 rounded-sm bg-violet-200"
+              />
+
+              Подозрительные участки ИИ-генерации
+            </div>
+          )}
+
+          {!fileId && (
+            <p className="p-6 text-muted">
+              В архиве нет доступных Java-файлов.
+            </p>
+          )}
+
+          {fileId && sourceQuery.isPending && (
             <div
               role="status"
               className="p-6 text-muted"
@@ -327,11 +434,8 @@ export function SubmissionPage() {
             </div>
           )}
 
-          {sourceQuery.isError && (
-            <div
-              role="alert"
-              className="p-6"
-            >
+          {fileId && sourceQuery.isError && (
+            <div role="alert" className="p-6">
               <p className="mb-3 text-red-700">
                 {errorMessage(sourceQuery.error)}
               </p>
@@ -348,14 +452,10 @@ export function SubmissionPage() {
             </div>
           )}
 
-          {sourceQuery.isSuccess && (
+          {fileId && sourceQuery.isSuccess && (
             <SourceCode
               source={sourceQuery.data}
-              suspicious={
-                submission.ai.status === "ok"
-                  ? submission.suspicious
-                  : []
-              }
+              suspicious={suspicious}
             />
           )}
         </section>

@@ -19,6 +19,8 @@ from botocore.config import Config
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from worker import archives
+
 LOG = logging.getLogger("worker")
 MOCK_PARAMS = ("mockScenario", "delaySeconds")
 LEASE = "interval '2 minutes'"
@@ -174,28 +176,35 @@ class Worker:
                    "methodVersion": run["method_version"], "params": self.params(run)}
             if self.method == "structsim":
                 rows = db.execute("""
-                    select s.id, s.storage_key, s.sha256, i.scope
-                    from analysis_run_inputs i join submissions s on s.id = i.submission_id
-                    where i.run_id = %s order by s.id
+                    select f.*, i.scope from analysis_run_inputs i
+                    join submission_files f on f.submission_id = i.submission_id
+                    where i.run_id = %s order by i.submission_id, f.relative_path collate "C"
                     """, (run["id"],)).fetchall()
-                inputs = []
-                for row in rows:
-                    if lost.is_set() or self.stop.is_set():
-                        raise LeaseLost()
-                    self.download(row, root)
-                    inputs.append({"id": str(row["id"]), "language": "java", "files": ["source.java"],
-                                   "scope": row["scope"]})
+            else:
+                rows = db.execute("""
+                    select * from submission_files where submission_id = %s order by relative_path collate "C"
+                    """, (run["submission_id"],)).fetchall()
+            if not rows:
+                raise LeaseLost()
+            files, sources, inputs = {}, {}, []
+            for row in rows:
+                if lost.is_set() or self.stop.is_set():
+                    raise LeaseLost()
+                path, data = self.download(row, root)
+                # Engine IDs identify individual files within this run
+                fid = str(row["id"])
+                if self.method == "structsim":
+                    row["lines"] = len(data.splitlines())
+                    files[fid] = row
+                    inputs.append({"id": fid, "language": "java", "files": ["source.java"], "scope": row["scope"]})
+                else:
+                    sources[fid] = data
+                    inputs.append({"submissionId": fid, "path": path})
+            if self.method == "structsim":
                 job.update(method=self.method, revision=run["revision"], submissions=inputs)
                 self.contract.validate_job(job)
             else:
-                submission = db.execute("""
-                    select id, storage_key, sha256 from submissions where id = %s
-                    """, (run["submission_id"],)).fetchone()
-                if submission is None:
-                    raise LeaseLost()
-                path, data = self.download(submission, root)
-                sid = str(submission["id"])
-                job["inputFiles"] = [{"submissionId": sid, "path": path}]
+                job["inputFiles"] = inputs
                 self.contract.validate_schema("job", job)
 
             (input_dir / "job.json").write_text(json.dumps(job), encoding="utf-8")
@@ -204,8 +213,10 @@ class Worker:
             try:
                 if self.method == "structsim":
                     self.contract.validate_result(job, result)
+                    result = archives.similarity(result, files)
                 else:
-                    self.contract.validate_result(job, result, {sid: data})
+                    self.contract.validate_result(job, result, sources)
+                    result["assessment"] = archives.ai_score(result, sources)
             except ValueError as error:
                 raise RunError("INVALID_RESULT", False) from error
             if lost.is_set() or self.stop.is_set():
@@ -229,6 +240,11 @@ class Worker:
             if changed != 1:
                 raise LeaseLost()
             if self.method == "structsim":
+                for submission, file_id in result["errors"].items():
+                    db.execute("""
+                        update analysis_run_inputs set parse_error_code = 'NOT_PARSED', error_file_id = %s
+                        where run_id = %s and submission_id = %s
+                        """, (file_id, run["id"], submission))
                 with db.cursor() as cursor:
                     cursor.executemany("""
                         insert into similarity_results(run_id, a, b, value, reason_code, details, fragments)
@@ -236,10 +252,11 @@ class Worker:
                         """, ((run["id"], pair["a"], pair["b"], pair["value"], pair.get("reason", {}).get("code"),
                                Jsonb(pair["details"]), Jsonb(pair["fragments"])) for pair in result["pairs"]))
             else:
-                file = result["files"][0]
+                score, suspicious, reason, file_id = result["assessment"]
                 db.execute("""
-                    insert into ai_results(run_id, score, suspicious, reason_code) values (%s, %s, %s, %s)
-                    """, (run["id"], file["score"], Jsonb(file["suspicious"]), file.get("reason", {}).get("code")))
+                    insert into ai_results(run_id, score, suspicious, reason_code, error_file_id)
+                    values (%s, %s, %s, %s, %s)
+                    """, (run["id"], score, Jsonb(suspicious), reason, file_id))
 
     def release(self, run):
         with self.connect() as db:

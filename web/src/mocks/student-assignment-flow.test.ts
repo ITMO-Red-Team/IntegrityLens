@@ -1,3 +1,4 @@
+import { zipFile } from "../test/archive";
 
 import {
   describe,
@@ -9,23 +10,20 @@ import { api } from "../api/target/client";
 
 import {
   getSubmissionForm,
-  submitJavaFile,
+  submitArchive,
 } from "../api/target/students";
 
 import {
   DEMO_STUDENT_ID,
 } from "./student-submission-store";
 
-function javaFile(
+function archiveFile(
   name: string,
   text: string,
 ): File {
-  return new File(
+  return zipFile(
     [text],
     name,
-    {
-      type: "text/plain",
-    },
   );
 }
 
@@ -61,10 +59,10 @@ describe("Полный цикл студенческой работы", () => {
     } = await createTestAssignment();
 
     const receipt =
-      await submitJavaFile(
+      await submitArchive(
         token,
-        javaFile(
-          "Solution.java",
+        archiveFile(
+          "Solution.zip",
           "public class Solution {}",
         ),
       );
@@ -114,10 +112,10 @@ describe("Полный цикл студенческой работы", () => {
     } = await createTestAssignment();
 
     const first =
-      await submitJavaFile(
+      await submitArchive(
         token,
-        javaFile(
-          "First.java",
+        archiveFile(
+          "First.zip",
           "public class First {}",
         ),
       );
@@ -142,10 +140,10 @@ describe("Полный цикл студенческой работы", () => {
     ).toEqual(first);
 
     const second =
-      await submitJavaFile(
+      await submitArchive(
         token,
-        javaFile(
-          "Second.java",
+        archiveFile(
+          "Second.zip",
           "public class Second {}",
         ),
       );
@@ -191,10 +189,10 @@ describe("Полный цикл студенческой работы", () => {
       token,
     } = await createTestAssignment();
 
-    await submitJavaFile(
+    await submitArchive(
       token,
-      javaFile(
-        "Solution.java",
+      archiveFile(
+        "Solution.zip",
         "public class Solution {}",
       ),
     );

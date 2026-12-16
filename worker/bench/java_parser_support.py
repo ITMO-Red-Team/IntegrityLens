@@ -1,5 +1,6 @@
 """Reproduce the Java syntax checks for IntegrityLens issue #76."""
 
+import argparse
 import json
 import os
 import subprocess
@@ -12,6 +13,7 @@ from uuid import UUID
 
 from structsim import treesitter
 
+from worker import archives
 from worker.core import structsim, v2
 
 
@@ -130,6 +132,8 @@ CASES = (
 )
 
 CONTROL = "class Control { int total(int n) { int s = 0; while (n > 0) { s += n--; } return s; } }"
+REJECTED = {"module-import", "flexible-constructor", "unicode-escaped-keyword", "unfinished-source"}
+NO_LABELS = {"record-only", "comment-only"}
 
 
 def write_source(path, source):
@@ -173,7 +177,64 @@ def pair_status(pair):
     return pair["reason"]["code"]
 
 
+def check_javac(sample, release, name):
+    """Compare the parser with javac 21, without compiling student submissions."""
+    if release.isdecimal() and int(release) <= 21:
+        checks = [(release, True)]
+        if release == "21":
+            checks.append(("17", False))
+    elif name == "string-template":
+        checks = [("21", True)]
+    elif release == "control":
+        checks = [("17", name in {"unicode-escaped-keyword", "comment-only"})]
+    else:
+        return
+    for level, expected in checks:
+        preview = ["--enable-preview"] if name == "string-template" else []
+        result = subprocess.run(
+            ["javac", "-proc:none", "-source", level, *preview, "-d", str(sample.parent), str(sample)],
+            capture_output=True, text=True,
+        )
+        assert result.returncode == (0 if expected else 1), (name, level, result.stderr)
+        print(f"javac -source {level} {' '.join(preview)} {name}: {'ok' if expected else 'rejected'}")
+
+
+def check_mixed(root):
+    cases = {name: source for _, name, source in CASES}
+    # Two failed files, one of them next to a valid source in the same archive.
+    samples = [
+        ("a", cases["missing-semicolon"]), ("b", CONTROL), ("b", cases["unfinished-source"]),
+        ("c", cases["lambda-method-ref"]), ("c", cases["record-only"]), ("d", cases["unicode-escaped-keyword"]),
+    ]
+    sources, files = {}, {}
+    for index, (owner, source) in enumerate(samples, start=1):
+        fid = str(UUID(int=index))
+        sources[fid] = source
+        files[fid] = {"submission_id": owner, "scope": "target", "lines": len(source.strip().splitlines())}
+    result = run_worker(root, sources, set(sources), {})
+    statuses = [pair_status(pair) for pair in result["pairs"]]
+    assert statuses.count("ok") == 6
+    assert statuses.count("NOT_PARSED_A") == 2
+    assert statuses.count("NOT_PARSED_B") == 6
+    assert statuses.count("NOT_PARSED_BOTH") == 1
+    print("\nFile pairs:", ", ".join(statuses))
+
+    grouped = archives.similarity(result, files)
+    assert grouped["errors"] == {"b": str(UUID(int=3)), "d": str(UUID(int=6))}
+    by_archive = {(p["a"], p["b"]): pair_status(p) for p in grouped["pairs"]}
+    assert by_archive == {
+        ("a", "b"): "NOT_PARSED_B", ("a", "c"): "ok", ("a", "d"): "NOT_PARSED_B",
+        ("b", "c"): "NOT_PARSED_A", ("b", "d"): "NOT_PARSED_BOTH", ("c", "d"): "NOT_PARSED_B",
+    }, by_archive
+    print("Archive pairs:", by_archive)
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--javac", action="store_true", help="also check examples with JDK 21")
+    args = parser.parse_args()
+    if args.javac:
+        print(subprocess.check_output(["javac", "-version"], text=True).strip())
     semgrep = os.environ.get("SEMGREP_CORE", "semgrep-core")
     print(subprocess.check_output([semgrep, "-version"], text=True).strip())
     print(f"tree-sitter {version('tree-sitter')}, tree-sitter-java {version('tree-sitter-java')}")
@@ -182,39 +243,40 @@ def main():
     sources = {control_id: CONTROL}
     with TemporaryDirectory(prefix="structsim-java-") as temporary:
         root = Path(temporary)
-        observations = []
+        observations = {}
         for index, (release, name, source) in enumerate(CASES, start=1):
             submission_id = str(UUID(int=index))
             sources[submission_id] = source
             sample = root / "samples" / name / ("module-info.java" if name == "module-descriptor" else "source.java")
             write_source(sample, source)
+            if args.javac:
+                check_javac(sample, release, name)
             tree = treesitter._parser().parse(sample.read_bytes())
             program, reason = structsim._parse(sample)
-            labels = str(len(program.labels)) if program is not None else reason
-            observations.append((release, name, "error" if tree.root_node.has_error else "ok", labels))
+            assert tree.root_node.has_error == (name in REJECTED or name == "missing-semicolon"), name
+            assert (reason == structsim.NO_LABELS) == (name in NO_LABELS), name
+            assert (program is None) == (name in REJECTED or name in NO_LABELS), name
+            labels = len(program.labels) if program else (0 if reason == structsim.NO_LABELS else reason)
+            observations[submission_id] = (release, name, "error" if tree.root_node.has_error else "ok", labels)
 
         raw = run_worker(root / "raw", sources, {control_id}, {"ignoreTemplates": False})
         actual = run_worker(root / "default", sources, {control_id}, {})
-        assert actual["params"]["ignoreTemplates"] is True
+        assert raw["params"]["ignoreTemplates"] is False and actual["params"]["ignoreTemplates"] is True
+        runs = [{p["b"]: p for p in result["pairs"]} for result in (raw, actual)]
         print("\nrelease\tcase\ttree-sitter\tlabels or reason\tworker raw\tworker default")
-        for observation, first, second in zip(observations, raw["pairs"], actual["pairs"], strict=True):
-            assert first["a"] == second["a"] == control_id and first["b"] == second["b"]
-            print(*observation, pair_status(first), pair_status(second), sep="\t")
-
-        case_sources = {name: source for _, name, source in CASES}
-        pair_sources = {
-            str(UUID(int=index)): source for index, source in enumerate((
-                case_sources["missing-semicolon"], CONTROL, case_sources["unfinished-source"],
-                case_sources["lambda-method-ref"], case_sources["record-only"],
-            ), start=1)
-        }
-        result = run_worker(root / "mixed", pair_sources, set(pair_sources), {})
-        statuses = [pair_status(pair) for pair in result["pairs"]]
-        assert statuses.count("ok") == 3
-        assert statuses.count("NOT_PARSED_A") == 1
-        assert statuses.count("NOT_PARSED_B") == 5
-        assert statuses.count("NOT_PARSED_BOTH") == 1
-        print("\nMixed job pair statuses:", ", ".join(statuses))
+        for sid, observation in observations.items():
+            name = observation[1]
+            outcomes = []
+            for run in runs:
+                pair = run[sid]
+                status = pair_status(pair)
+                assert status == ("NOT_PARSED_B" if name in REJECTED else "ok"), (name, pair)
+                if name in NO_LABELS:
+                    assert pair["value"] == 0.0 and not pair["details"] and not pair["fragments"], (name, pair)
+                    status = "0.0"
+                outcomes.append(status)
+            print(*observation, *outcomes, sep="\t")
+        check_mixed(root / "mixed")
 
 
 if __name__ == "__main__":

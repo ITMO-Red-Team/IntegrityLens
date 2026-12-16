@@ -1,6 +1,6 @@
 # Инфраструктура
 
-Compose запускает frontend, API, PostgreSQL, MinIO и воркеры Structsim и AI. Для v2 используются чистые тома PostgreSQL и MinIO. Имя проекта по умолчанию — `integritylens-v2`.
+Compose запускает frontend, API, PostgreSQL, MinIO и воркеры Structsim и AI. Для v3 используются чистые тома PostgreSQL и MinIO. Имя проекта по умолчанию — `integritylens-v3`.
 
 Передайте настройки через окружение или отдельный `.env`. Для ссылок сдачи задайте `INTEGRITYLENS_PUBLIC_BASE_URL`. По умолчанию API доступен на `127.0.0.1:8080`. На сервере разместите HTTPS reverse proxy перед API, чтобы браузер отправлял Secure-cookie.
 
@@ -9,6 +9,21 @@ docker compose --env-file .env -f infra/docker-compose.yml up --build -d --wait
 ```
 
 AI-образ скачивает проверяемый архив с моделью при сборке. Дайте Docker не менее 6 ГиБ памяти для сборки AI-образа и запуска модели. При смене артефакта обновите `AICODE_MODEL_URL`, `AICODE_MODEL_SHA256` и `AI_METHOD_VERSION`. При выпуске новой версии Structsim обновите `STRUCTSIM_METHOD_VERSION`, чтобы воркер и API использовали одну версию.
+
+## Ограничения архивов
+
+| Переменная | По умолчанию | Значение |
+|---|---:|---|
+| `ARCHIVE_MAX_SIZE` | 10000000 | Размер ZIP в байтах |
+| `ARCHIVE_MAX_UNCOMPRESSED` | 100000000 | Общий объём исходников в байтах |
+| `ARCHIVE_MAX_FILE_SIZE` | 5000000 | Размер одного исходника в байтах |
+| `ARCHIVE_MAX_ENTRIES` | 1000 | Число файлов и каталогов |
+| `ARCHIVE_MAX_DEPTH` | 20 | Глубина каталогов |
+| `ARCHIVE_REQUEST_LIMIT` | 11MB | Размер запроса с multipart-заголовками |
+
+Задавайте положительные значения через окружение Compose. При увеличении
+размера ZIP учитывайте лимит запроса и `client_max_body_size` в nginx.
+Исходники распаковываются в памяти максимум для двух одновременных сдач.
 
 ## Сквозная проверка
 

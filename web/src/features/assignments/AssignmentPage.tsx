@@ -1,3 +1,4 @@
+import { MAX_SOURCES, toggleSourceId } from "./sourceSelection";
 
 import { useState } from "react";
 import {
@@ -73,6 +74,7 @@ function ScoreCell({
         }
       >
         Ошибка
+        {score.reason && <span className="block text-xs wrap-anywhere">{score.reason.code} · {score.reason.message}{score.reason.relativePath && ` · ${score.reason.relativePath}`}</span>}
       </span>
     );
   }
@@ -291,16 +293,12 @@ export function AssignmentPage() {
 
   function toggleSource(id: string) {
     setSelectedSources((previous) =>
-      previous.includes(id)
-        ? previous.filter(
-            (item) => item !== id,
-          )
-        : [...previous, id],
+      toggleSourceId(previous, id),
     );
   }
 
   async function saveSources() {
-    if (!assignmentId) {
+    if (!assignmentId || selectedSources.length > MAX_SOURCES) {
       return;
     }
 
@@ -501,11 +499,15 @@ export function AssignmentPage() {
           </h2>
 
           <p className="mb-4 text-sm text-muted">
-            С работами выбранных заданий
-            будет выполняться сравнение.
+            Выбрано {selectedSources.length} из {MAX_SOURCES} источников для сравнения.
             Изменение источников запускает
             пересчёт сходства, но не анализа ИИ.
           </p>
+          {selectedSources.length >= MAX_SOURCES && (
+            <p role="status" className="mb-3 text-sm text-muted">
+              Достигнут лимит источников. Снимите отметку с одного задания, чтобы выбрать другое.
+            </p>
+          )}
 
           {assignmentsQuery.isPending && (
             <p role="status">
@@ -547,6 +549,7 @@ export function AssignmentPage() {
                     >
                       <input
                         type="checkbox"
+                        disabled={selectedSources.length >= MAX_SOURCES && !selectedSources.includes(source.id)}
                         checked={selectedSources.includes(
                           source.id,
                         )}
@@ -595,7 +598,7 @@ export function AssignmentPage() {
               type="button"
               className="btn btn-primary"
               disabled={
-                updateSources.isPending ||
+                updateSources.isPending || selectedSources.length > MAX_SOURCES ||
                 !assignmentsQuery.isSuccess
               }
               onClick={() =>

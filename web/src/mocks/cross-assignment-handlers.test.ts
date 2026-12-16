@@ -1,3 +1,4 @@
+import { zipFile } from "../test/archive";
 
 import {
   describe,
@@ -7,7 +8,7 @@ import {
 
 import { api } from "../api/target/client";
 import {
-  submitJavaFile,
+  submitArchive,
 } from "../api/target/students";
 
 import {
@@ -104,12 +105,11 @@ describe("Сравнение с заданиями-источниками", () =
       );
     }
 
-    const receipt = await submitJavaFile(
+    const receipt = await submitArchive(
       token,
-      new File(
+      zipFile(
         ["public class Solution {}"],
-        "Solution.java",
-        { type: "text/plain" },
+        "Solution.zip",
       ),
     );
 

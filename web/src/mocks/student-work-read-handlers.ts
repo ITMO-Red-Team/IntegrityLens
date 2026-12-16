@@ -75,6 +75,8 @@ export const studentWorkReadHandlers = [
           status: "pending",
           value: null,
         },
+        files: work.files.map(({ fileId, relativePath, sizeBytes }) => ({ fileId, relativePath, sizeBytes })),
+        emptyDirectories: [],
         suspicious: [],
         similar: [],
       };
@@ -84,7 +86,7 @@ export const studentWorkReadHandlers = [
   ),
 
   http.get(
-    "*/api/submissions/:submissionId/source",
+    "*/api/submissions/:submissionId/files/:fileId",
     ({ params }) => {
       const submissionId = String(
         params.submissionId,
@@ -109,8 +111,10 @@ export const studentWorkReadHandlers = [
         return notFound();
       }
 
+      const file = work.files.find(item => item.fileId === params.fileId);
+      if (!file) return notFound();
       return new HttpResponse(
-        work.source,
+        file.source,
         {
           status: 200,
           headers: {

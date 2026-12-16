@@ -70,7 +70,7 @@ class Maintenance {
     private void expire(Expired row) {
         assignments.lockTeacher(row.teacher());
         var keys = jdbc.queryForList("""
-                select storage_key from submissions where id = ? and expires_at <= now()
+                select archive_storage_key from submissions where id = ? and expires_at <= now()
                 """, String.class, row.submission());
         if (keys.isEmpty()) {
             return;
@@ -83,6 +83,10 @@ class Maintenance {
         if (changed != 0) {
             queue.submissionChanged(row.assignment());
         }
+        jdbc.update("""
+                insert into object_deletions(storage_key)
+                select storage_key from submission_files where submission_id = ? on conflict do nothing
+                """, row.submission());
         jdbc.update("delete from submissions where id = ?", row.submission());
         jdbc.update("insert into object_deletions(storage_key) values (?) on conflict do nothing", keys.getFirst());
     }
@@ -95,8 +99,9 @@ class Maintenance {
             return;
         }
         if (!Boolean.TRUE.equals(jdbc.queryForObject("""
-                select exists(select 1 from submissions where storage_key = ?)
-                """, Boolean.class, key))) {
+                select exists(select 1 from submissions where archive_storage_key = ?)
+                    or exists(select 1 from submission_files where storage_key = ?)
+                """, Boolean.class, key, key))) {
             storage.delete(key);
         }
         jdbc.update("delete from object_deletions where storage_key = ?", key);

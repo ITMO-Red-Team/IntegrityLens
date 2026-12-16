@@ -92,7 +92,7 @@ describe("Возврат к заданию после авторизации", (
     ).toBeInTheDocument();
 
     expect(
-      screen.getByLabelText("Java-файл"),
+      screen.getByLabelText("ZIP-архив"),
     ).toBeInTheDocument();
   });
 
@@ -165,7 +165,7 @@ describe("Возврат к заданию после авторизации", (
 
     expect(
       await screen.findByLabelText(
-        "Java-файл",
+        "ZIP-архив",
       ),
     ).toBeInTheDocument();
   });
@@ -205,7 +205,7 @@ describe("Возврат к заданию после авторизации", (
 
     expect(
       screen.queryByLabelText(
-        "Java-файл",
+        "ZIP-архив",
       ),
     ).not.toBeInTheDocument();
 

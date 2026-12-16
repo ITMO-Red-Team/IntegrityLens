@@ -32,7 +32,7 @@ class ApiErrors {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     ResponseEntity<Error> tooLarge() {
-        return api(SubmissionFile.tooLarge());
+        return api(SubmissionArchive.tooLarge());
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
@@ -57,7 +57,7 @@ class ApiErrors {
                     Map.of("fields", List.of(error))));
         }
         if (path.startsWith("/api/submit/") && request.getMethod().equals("POST")) {
-            return api(SubmissionFile.required());
+            return api(SubmissionArchive.required());
         }
         return api(ApiException.invalid("Некорректный запрос."));
     }

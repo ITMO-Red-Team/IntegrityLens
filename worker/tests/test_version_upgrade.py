@@ -25,9 +25,9 @@ class VersionUpgradeTest(unittest.TestCase):
                     db.execute("insert into submission_slots(assignment_id, student_id) values (%s, %s)",
                                (assignment, student))
                     db.execute("""
-                        insert into submissions(id, assignment_id, student_id, storage_key, size_bytes,
-                                                sha256, loc, submitted_at, expires_at)
-                        values (%s, %s, %s, %s, 1, %s, 1, now(), now() + interval '3 years')
+                        insert into submissions(id, assignment_id, student_id, archive_storage_key, archive_size_bytes,
+                                                archive_sha256, submitted_at, expires_at)
+                        values (%s, %s, %s, %s, 1, %s, now(), now() + interval '3 years')
                         """, (submission, assignment, student, str(submission), '0' * 64))
                     db.execute("update submission_slots set current_submission_id=%s, can_submit=false "
                                "where assignment_id=%s and student_id=%s", (submission, assignment, student))

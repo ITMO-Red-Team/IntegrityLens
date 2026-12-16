@@ -292,13 +292,13 @@ export const targetHandlers = [
   ),
 
   http.get(
-    "*/api/submissions/:submissionId/source",
+    "*/api/submissions/:submissionId/files/:fileId",
     async ({ params }) => {
       const submissionId = String(params.submissionId);
       const source = getMockSource(submissionId);
 
-      if (source === undefined) {
-        return undefined;
+      if (source === undefined || params.fileId !== submissionId) {
+        return notFound();
       }
 
       await latency();

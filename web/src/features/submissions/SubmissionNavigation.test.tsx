@@ -27,7 +27,7 @@ describe("Навигация к работе студента", () => {
       ),
 
       http.get(
-        "*/api/submissions/:submissionId/source",
+        "*/api/submissions/:submissionId/files/:fileId",
         () =>
           new HttpResponse(
             "public class Example {}",

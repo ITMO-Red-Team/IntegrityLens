@@ -4,10 +4,12 @@ import {
   useRef,
   useState,
 } from "react";
+
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 
 import { api, ApiError } from "../../api/target/client";
+
 import {
   usePair,
   useSubmission,
@@ -17,6 +19,8 @@ import type {
   Score,
   PairResult,
 } from "../../api/target/types";
+
+import { ArchiveTree } from "./ArchiveTree";
 
 type Fragment =
   PairResult["methods"]["structsim"]["fragments"][number];
@@ -33,10 +37,13 @@ function scoreText(score: Score): string {
   switch (score.status) {
     case "pending":
       return "В анализе…";
+
     case "failed":
       return "Ошибка анализа";
+
     case "not_applicable":
       return "Нет данных";
+
     case "ok":
       return score.value === null
         ? "Нет данных"
@@ -44,19 +51,11 @@ function scoreText(score: Score): string {
   }
 }
 
-function belongsToRange(
-  line: number,
-  range: readonly number[],
-): boolean {
-  return (
-    range.length === 2 &&
-    line >= (range[0] ?? Infinity) &&
-    line <= (range[1] ?? -Infinity)
-  );
-}
-
 function CodePane({
   label,
+  files,
+  fileId,
+  onFileChange,
   submissionId,
   fragments,
   selectedFragment,
@@ -64,21 +63,35 @@ function CodePane({
   onSelectFragment,
 }: {
   label: string;
+  files: PairResult["filesA"];
+  fileId: string | undefined;
+  onFileChange: (id: string) => void;
   submissionId: string;
   fragments: Fragment[];
   selectedFragment: number | null;
   side: Side;
-  onSelectFragment: (index: number, sourceSide: Side | null) => void;
+  onSelectFragment: (
+    index: number,
+    sourceSide: Side | null,
+  ) => void;
 }) {
-  const codeContainerRef = useRef<HTMLDivElement>(null);
+  const codeContainerRef =
+    useRef<HTMLDivElement>(null);
+
+  const activeFile = files.find(
+    (file) => file.fileId === fileId,
+  );
 
   const sourceQuery = useQuery({
     queryKey: [
       "target",
       "source",
       submissionId,
+      fileId,
     ],
-    queryFn: () => api.getSource(submissionId),
+    queryFn: () =>
+      api.getSource(submissionId, fileId!),
+    enabled: !!fileId,
     retry: false,
   });
 
@@ -94,7 +107,12 @@ function CodePane({
     }
 
     const fragment = fragments[selectedFragment];
-    const firstLine = fragment?.[side][0];
+
+    if (fragment?.[side].fileId !== fileId) {
+      return;
+    }
+
+    const firstLine = fragment?.[side].startLine;
 
     if (
       firstLine === undefined ||
@@ -104,9 +122,10 @@ function CodePane({
       return;
     }
 
-    const target = codeContainerRef.current?.querySelector(
-      `[data-line="${firstLine}"]`,
-    );
+    const target =
+      codeContainerRef.current?.querySelector(
+        `[data-line="${firstLine}"]`,
+      );
 
     if (
       target &&
@@ -121,6 +140,8 @@ function CodePane({
   }, [
     selectedFragment,
     sourceQuery.isSuccess,
+    sourceQuery.data,
+    fileId,
     fragments,
     side,
   ]);
@@ -131,23 +152,64 @@ function CodePane({
       aria-label={`Код работы ${label}`}
       className="panel min-w-0 overflow-hidden"
     >
-      <div className="flex items-center justify-between gap-3 border-b border-line bg-sunk p-4">
+      <div className="border-b border-line bg-sunk p-4">
         <h2 className="font-mono font-semibold">
           {label}
         </h2>
 
-        <span className="text-xs text-muted">
-          Java
-        </span>
+        {files.length > 0 && (
+          <select
+            aria-label={`Файл ${label}`}
+            className="field mt-3 w-full p-2"
+            value={fileId}
+            onChange={(event) =>
+              onFileChange(event.target.value)
+            }
+          >
+            {files.map((file) => (
+              <option
+                key={file.fileId}
+                value={file.fileId}
+              >
+                {file.relativePath}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
-      {sourceQuery.isPending && (
+      <ArchiveTree
+        files={files}
+        selected={fileId}
+        onSelect={onFileChange}
+        label={`Дерево файлов ${label}`}
+      />
+
+      {activeFile && (
+        <div className="border-b border-line bg-sunk p-3">
+          <p className="break-all font-mono text-sm font-semibold">
+            {activeFile.relativePath}
+          </p>
+
+          <p className="mt-1 text-xs text-muted">
+            Размер: {activeFile.sizeBytes} байт
+          </p>
+        </div>
+      )}
+
+      {!fileId && (
+        <p className="p-5 text-muted">
+          В архиве нет доступных Java-файлов.
+        </p>
+      )}
+
+      {fileId && sourceQuery.isPending && (
         <p role="status" className="p-5 text-muted">
           Загружаем исходный код...
         </p>
       )}
 
-      {sourceQuery.isError && (
+      {fileId && sourceQuery.isError && (
         <div role="alert" className="p-5">
           <p className="mb-3 text-red-700">
             {errorMessage(sourceQuery.error)}
@@ -165,7 +227,7 @@ function CodePane({
         </div>
       )}
 
-      {sourceQuery.isSuccess && (
+      {fileId && sourceQuery.isSuccess && (
         <div
           ref={codeContainerRef}
           className="max-h-[560px] overflow-auto"
@@ -180,8 +242,11 @@ function CodePane({
                   range: fragment[side],
                   fragmentIndex,
                 }))
-                .filter(({ range }) =>
-                  belongsToRange(lineNumber, range),
+                .filter(
+                  ({ range }) =>
+                    range.fileId === fileId &&
+                    range.startLine <= lineNumber &&
+                    lineNumber <= range.endLine,
                 );
 
               const isMatching =
@@ -199,8 +264,12 @@ function CodePane({
                   <span
                     aria-hidden="true"
                     className={
-                      `mr-4 inline-block w-12 shrink-0 select-none border-r border-line pr-3 text-right ` +
-                      (isMatching ? "structsim-line-number" : "text-muted")
+                      "mr-4 inline-block w-12 shrink-0 " +
+                      "select-none border-r border-line " +
+                      "pr-3 text-right " +
+                      (isMatching
+                        ? "structsim-line-number"
+                        : "text-muted")
                     }
                   >
                     {lineNumber}
@@ -243,9 +312,12 @@ function CodePane({
                   }
                   title="Перейти к соответствующему фрагменту"
                   className={
-                    `structsim-match flex min-w-max w-full cursor-pointer ` +
-                    `text-left font-mono text-xs leading-6 ` +
-                    `focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent`
+                    "structsim-match flex min-w-max " +
+                    "w-full cursor-pointer text-left " +
+                    "font-mono text-xs leading-6 " +
+                    "focus-visible:outline " +
+                    "focus-visible:outline-2 " +
+                    "focus-visible:outline-accent"
                   }
                   onClick={() => {
                     if (firstMatch !== undefined) {
@@ -265,10 +337,14 @@ function CodePane({
 }
 
 function FragmentPicker({
+  filesA,
+  filesB,
   fragments,
   selected,
   onSelect,
 }: {
+  filesA: Map<string, string>;
+  filesB: Map<string, string>;
   fragments: Fragment[];
   selected: number | null;
   onSelect: (index: number) => void;
@@ -292,20 +368,31 @@ function FragmentPicker({
 
         return (
           <button
-            key={`${index}-${fragment.a.join("-")}-${fragment.b.join("-")}`}
+            key={index}
             type="button"
             aria-pressed={active}
             onClick={() => onSelect(index)}
             className={
               active
-                ? "rounded-full border border-amber-500 bg-amber-200 px-3 py-1.5 text-sm font-semibold text-amber-950"
-                : "rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-950 hover:bg-amber-100"
+                ? "rounded-lg border border-amber-500 bg-amber-200 px-3 py-2 text-left text-sm font-semibold text-amber-950"
+                : "rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-sm text-amber-950 hover:bg-amber-100"
             }
           >
-            {index + 1} ·{" "}
-            {fragment.a[0]}–{fragment.a[1]}
-            {" ↔ "}
-            {fragment.b[0]}–{fragment.b[1]}
+            <span className="block font-semibold">
+              Фрагмент {index + 1}
+            </span>
+
+            <span className="block break-all font-mono text-xs">
+              A: {filesA.get(fragment.a.fileId) ??
+                fragment.a.fileId}{" "}
+              {fragment.a.startLine}–{fragment.a.endLine}
+            </span>
+
+            <span className="block break-all font-mono text-xs">
+              B: {filesB.get(fragment.b.fileId) ??
+                fragment.b.fileId}{" "}
+              {fragment.b.startLine}–{fragment.b.endLine}
+            </span>
           </button>
         );
       })}
@@ -341,6 +428,15 @@ export function SubmissionPairPage() {
     selectionOrigin,
     setSelectionOrigin,
   ] = useState<Side | null>(null);
+
+  const [selection, setSelection] =
+    useState<Partial<Record<Side, string>>>({});
+
+  useEffect(() => {
+    setSelectedFragment(null);
+    setSelectionOrigin(null);
+    setSelection({});
+  }, [assignmentId, a, b]);
 
   function selectFragment(
     index: number,
@@ -402,6 +498,7 @@ export function SubmissionPairPage() {
   }
 
   const pair = pairQuery.data;
+
   const fragments =
     pair.methods.structsim.fragments;
 
@@ -411,6 +508,56 @@ export function SubmissionPairPage() {
     selectedFragment < fragments.length
       ? selectedFragment
       : null;
+
+  const filesA = new Map(
+    pair.filesA.map((file) => [
+      file.fileId,
+      file.relativePath,
+    ]),
+  );
+
+  const filesB = new Map(
+    pair.filesB.map((file) => [
+      file.fileId,
+      file.relativePath,
+    ]),
+  );
+
+  const match =
+    active === null ? null : fragments[active];
+
+  const current = {
+    a:
+      pair.filesA.find(
+        (file) => file.fileId === match?.a.fileId,
+      )?.fileId ??
+      pair.filesA.find(
+        (file) => file.fileId === selection.a,
+      )?.fileId ??
+      pair.filesA[0]?.fileId,
+
+    b:
+      pair.filesB.find(
+        (file) => file.fileId === match?.b.fileId,
+      )?.fileId ??
+      pair.filesB.find(
+        (file) => file.fileId === selection.b,
+      )?.fileId ??
+      pair.filesB[0]?.fileId,
+  };
+
+  function changeFile(
+    side: Side,
+    fileId: string,
+  ) {
+    setSelectedFragment(null);
+    setSelectionOrigin(null);
+
+    setSelection({
+      ...current,
+      [side]: fileId,
+    });
+  }
 
   const similarWork =
     mainSubmissionQuery.data?.similar.find(
@@ -455,13 +602,30 @@ export function SubmissionPairPage() {
       </div>
 
       {pair.score.status === "failed" && (
-        <p
+        <div
           role="alert"
           className="panel p-4 text-red-700"
         >
-          {pair.score.reason?.message ??
-            "Не удалось выполнить анализ сходства."}
-        </p>
+          <p className="font-semibold">
+            Не удалось выполнить анализ сходства.
+          </p>
+
+          {pair.score.reason && (
+            <>
+              <p className="mt-1 text-sm">
+                {pair.score.reason.code}
+                {" · "}
+                {pair.score.reason.message}
+              </p>
+
+              {pair.score.reason.relativePath && (
+                <p className="mt-1 break-all font-mono text-xs">
+                  Файл: {pair.score.reason.relativePath}
+                </p>
+              )}
+            </>
+          )}
+        </div>
       )}
 
       {pair.score.status === "pending" && (
@@ -470,6 +634,12 @@ export function SubmissionPairPage() {
           className="panel p-4 text-muted"
         >
           Анализ сходства ещё выполняется.
+        </p>
+      )}
+
+      {pair.score.status === "not_applicable" && (
+        <p className="panel p-4 text-muted">
+          Для этих работ оценка сходства недоступна.
         </p>
       )}
 
@@ -484,13 +654,30 @@ export function SubmissionPairPage() {
           участок откроется во второй панели.
         </p>
 
-        <FragmentPicker
-          fragments={fragments}
-          selected={active}
-          onSelect={(index) =>
-            selectFragment(index, null)
-          }
-        />
+        <div className="mb-4 flex items-center gap-2 text-xs">
+          <span
+            aria-hidden="true"
+            className="h-3 w-3 rounded-sm bg-amber-200"
+          />
+
+          Совпадающие участки Structsim
+        </div>
+
+        {pair.score.status === "ok" ? (
+          <FragmentPicker
+            filesA={filesA}
+            filesB={filesB}
+            fragments={fragments}
+            selected={active}
+            onSelect={(index) =>
+              selectFragment(index, null)
+            }
+          />
+        ) : (
+          <p className="text-sm text-muted">
+            Результаты сопоставления недоступны.
+          </p>
+        )}
       </section>
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -499,6 +686,11 @@ export function SubmissionPairPage() {
           submissionId={a}
           fragments={fragments}
           selectedFragment={active}
+          files={pair.filesA}
+          fileId={current.a}
+          onFileChange={(id) =>
+            changeFile("a", id)
+          }
           side="a"
           onSelectFragment={selectFragment}
         />
@@ -508,6 +700,11 @@ export function SubmissionPairPage() {
           submissionId={b}
           fragments={fragments}
           selectedFragment={active}
+          files={pair.filesB}
+          fileId={current.b}
+          onFileChange={(id) =>
+            changeFile("b", id)
+          }
           side="b"
           onSelectFragment={selectFragment}
         />

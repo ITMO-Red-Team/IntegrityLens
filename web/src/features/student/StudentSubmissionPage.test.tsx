@@ -80,7 +80,7 @@ describe("Студенческая сдача работы", () => {
     ).toBeInTheDocument();
 
     expect(
-      screen.getByLabelText("Java-файл"),
+      screen.getByLabelText("ZIP-архив"),
     ).toBeInTheDocument();
 
     expect(
@@ -117,7 +117,7 @@ describe("Студенческая сдача работы", () => {
     ).toBeInTheDocument();
 
     expect(
-      screen.queryByLabelText("Java-файл"),
+      screen.queryByLabelText("ZIP-архив"),
     ).not.toBeInTheDocument();
 
     expect(
@@ -140,10 +140,6 @@ describe("Студенческая сдача работы", () => {
       ),
     );
 
-    // Разрешаем загрузку файла, не подходящего
-    // под HTML-атрибут accept=".java".
-    // Это позволяет проверить собственную
-    // валидацию приложения.
     const user = userEvent.setup({
       applyAccept: false,
     });
@@ -151,7 +147,7 @@ describe("Студенческая сдача работы", () => {
     renderPage();
 
     const input =
-      await screen.findByLabelText("Java-файл");
+      await screen.findByLabelText("ZIP-архив");
 
     const file = new File(
       ["hello"],
@@ -164,7 +160,7 @@ describe("Студенческая сдача работы", () => {
     expect(
       await screen.findByRole("alert"),
     ).toHaveTextContent(
-      "Допустим только файл с расширением .java.",
+      "Допустим только файл с расширением .zip.",
     );
 
     expect(

@@ -107,7 +107,7 @@ def main():
             root = Path(folder)
             job, files, size = prepare(root, *case)
             total = sum(row["lines"] for row in files.values())
-            for run in range(4):  # 0 — прогрев
+            for run in range(22):  # 0 — прогрев
                 writer.writerow([*case, total, size, run, *measure(root, job, files)])
                 sys.stdout.flush()
 

@@ -25,7 +25,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from statistics import fmean, pstdev
+from statistics import pstdev
 
 PairKey = tuple[str, str]
 
@@ -63,7 +63,7 @@ def contrast_z(scores: Mapping[PairKey, float]) -> dict[PairKey, float]:
     ни в фоне, ни в `σ`: так метрику можно считать и там, где часть программ
     не разобралась.
     """
-    programs = sorted({name for key in scores for name in key})
+    programs = {name for key in scores for name in key}
     if len(programs) < MIN_SET_SIZE:
         raise TooSmallSet(
             f"в наборе {len(programs)} программ, нужно хотя бы {MIN_SET_SIZE}"
@@ -71,16 +71,30 @@ def contrast_z(scores: Mapping[PairKey, float]) -> dict[PairKey, float]:
 
     sigma = pstdev(scores.values()) if len(scores) > 1 else 0.0
 
-    def mean_against_others(one: str, excluded: str) -> float:
-        values = [
-            scores[pair_key(one, other)]
-            for other in programs
-            if other not in (one, excluded) and pair_key(one, other) in scores
-        ]
-        return fmean(values) if values else 0.0
+    # Знаменатели float — степени двойки. Общий знаменатель позволяет вычесть
+    # оценку пары до округления суммы, как при fmean по оставшимся соседям.
+    scale = max(value.as_integer_ratio()[1] for value in scores.values())
+    totals = dict.fromkeys(programs, 0)
+    counts = dict.fromkeys(programs, 0)
+
+    def scaled(value: float) -> int:
+        numerator, denominator = value.as_integer_ratio()
+        return numerator * (scale // denominator)
+
+    for (a, b), value in scores.items():
+        weight = scaled(value)
+        totals[a] += weight
+        totals[b] += weight
+        counts[a] += 1
+        counts[b] += 1
+
+    def mean_against_others(one: str, excluded: int) -> float:
+        count = counts[one] - 1
+        return (totals[one] - excluded) / scale / count if count else 0.0
 
     result: dict[PairKey, float] = {}
-    for a, b in scores:
-        background = (mean_against_others(a, b) + mean_against_others(b, a)) / 2
-        result[(a, b)] = z_score(scores[(a, b)], background, sigma)
+    for (a, b), value in scores.items():
+        weight = scaled(value)
+        background = (mean_against_others(a, weight) + mean_against_others(b, weight)) / 2
+        result[(a, b)] = z_score(value, background, sigma)
     return result

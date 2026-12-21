@@ -1,4 +1,5 @@
 """Замеры Structsim v2 на распакованных Java-архивах (Linux)."""
+import argparse
 import csv
 import json
 import os
@@ -18,7 +19,9 @@ from worker.core import v2
 # Работы, файлов в работе, ориентир по строкам в файле.
 CASES = [(2, 2, 50), (4, 2, 50), (8, 2, 50), (4, 1, 50), (4, 4, 50),
          (8, 1, 50), (4, 2, 25), (4, 2, 100), (4, 2, 200),
-         (8, 2, 400), (16, 2, 400), (32, 2, 400), (8, 2, 1600)]
+         (8, 2, 400), (16, 2, 400), (32, 2, 400), (8, 2, 1600),
+         (16, 2, 50), (32, 2, 50), (64, 2, 50), (100, 2, 50)]
+LARGE_CASES = [(64, 2, 400), (100, 2, 400), (300, 1, 50)]
 PAGE_KIB = os.sysconf("SC_PAGE_SIZE") // 1024
 
 
@@ -39,10 +42,7 @@ def java_source(index, lines):
     return "\n".join([*code, "}", ""])
 
 
-def prepare(root, count, width, lines):
-    sources = [java_source(i, lines) for i in range(count * width)]
-    if len(set(sources)) != count * width:
-        raise ValueError("Expected distinct files")
+def prepare(root, sources, width):
     files, inputs = {}, []
     for i, source in enumerate(sources):
         fid = str(UUID(int=i + 1))
@@ -92,7 +92,27 @@ def measure(root, job, files):
         return len(result["pairs"]), len(grouped["pairs"]), round(elapsed, 6), peak
 
 
+def cases(large):
+    if large:
+        base = Path(__file__).resolve().parents[2] / "research/dataset/assignments"
+        paths = sorted(base.glob("a[0-9][0-9]/works/*/Main.java"))
+        if len(paths) != 385:
+            raise ValueError(f"Expected 385 submissions, got {len(paths)}")
+        sources = [p.read_bytes().decode("utf-8") for p in paths]
+        for n in (50, 100, 200, 300, 385):
+            yield (n, 1, ""), sources[:n]
+    for case in (LARGE_CASES if large else CASES):
+        count, width, lines = case
+        sources = [java_source(i, lines) for i in range(count * width)]
+        if len(set(sources)) != count * width:
+            raise ValueError("Expected distinct files")
+        yield case, sources
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--large", action="store_true", help="run large synthetic and research/dataset cases")
+    args = parser.parse_args()
     if sys.platform != "linux" or os.getenv("PYTHONHASHSEED") != "0":
         sys.exit("Run on Linux with PYTHONHASHSEED=0")
     binary = shutil.which(native.find_binary() or "")
@@ -102,12 +122,13 @@ def main():
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(["archives", "files_each", "target_lines", "total_lines", "total_bytes", "run",
                      "file_pairs", "archive_pairs", "wall_s", "peak_rss_kib"])
-    for case in CASES:
+    repeats = 3 if args.large else 21
+    for case, sources in cases(args.large):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            job, files, size = prepare(root, *case)
+            job, files, size = prepare(root, sources, case[1])
             total = sum(row["lines"] for row in files.values())
-            for run in range(22):  # 0 — прогрев
+            for run in range(repeats + 1):  # 0 — прогрев
                 writer.writerow([*case, total, size, run, *measure(root, job, files)])
                 sys.stdout.flush()
 

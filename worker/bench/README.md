@@ -1,6 +1,6 @@
 # Производительность воркеров
 
-[Structsim v2 на Java-архивах](structsim-archives.md) — отдельные замеры времени и памяти для реализации на Python.
+[Structsim v2 на Java-архивах](structsim-archives.md) — отдельные замеры времени и памяти с нативным сравнением на Rust.
 
 Apple M4 Max, Docker `linux/arm64`, `--cpus 2 -m 4g`. Вход по умолчанию —
 50 различных решений ConPlag как сданы (3.8 КиБ, 380 меток на файл), 1225 пар. Данные — [`results/`](results/).

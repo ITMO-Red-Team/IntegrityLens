@@ -97,3 +97,10 @@ def test_small_set_is_rejected():
 
 def test_minimum_set_size_is_five():
     assert MIN_SET_SIZE == 5
+
+
+def test_sparse_background_preserves_fmean_rounding():
+    # Для (a, b) у a остаётся 0.2, у b нет соседей. Вычитание из округлённой
+    # суммы (0.1 + 0.2) - 0.1 дало бы ложное отклонение от фона.
+    scores = {("a", "b"): 0.1, ("a", "c"): 0.2, ("d", "e"): 0.5}
+    assert contrast_z(scores)[("a", "b")] == 0.0

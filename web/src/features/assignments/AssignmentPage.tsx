@@ -1,3 +1,4 @@
+
 import { MAX_SOURCES, toggleSourceId } from "./sourceSelection";
 
 import { useState } from "react";
@@ -22,10 +23,7 @@ import type {
   SubmissionRow,
 } from "../../api/target/types";
 
-import {
-  ApiError,
-  type SubmissionSort,
-} from "../../api/target/client";
+import { ApiError } from "../../api/target/client";
 import { anonymousSubmissionLabel } from "../../lib/labels";
 
 const PAGE_SIZE = 20;
@@ -130,23 +128,11 @@ function readPage(value: string | null): number {
     : 1;
 }
 
-function readSort(
-  value: string | null,
-): SubmissionSort {
-  return value === "ai"
-    ? "ai"
-    : "similarity";
-}
-
 export function AssignmentPage() {
   const { assignmentId } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] =
     useSearchParams();
-
-  const sort = readSort(
-    searchParams.get("sort"),
-  );
 
   const page = readPage(
     searchParams.get("page"),
@@ -158,7 +144,7 @@ export function AssignmentPage() {
   const submissionsQuery =
     useSubmissions(
       assignmentId,
-      sort,
+      "similarity",
       page,
       PAGE_SIZE,
     );
@@ -216,27 +202,6 @@ export function AssignmentPage() {
     (item) => item.id !== assignmentId,
   );
 
-  function changeSort(value: SubmissionSort) {
-    setSearchParams(
-      (previous) => {
-        const next = new URLSearchParams(
-          previous,
-        );
-
-        if (value === "similarity") {
-          next.delete("sort");
-        } else {
-          next.set("sort", value);
-        }
-
-        next.delete("page");
-
-        return next;
-      },
-      { replace: true },
-    );
-  }
-
   function changePage(value: number) {
     if (value < 1) {
       return;
@@ -247,6 +212,8 @@ export function AssignmentPage() {
         const next = new URLSearchParams(
           previous,
         );
+
+        next.delete("sort");
 
         if (value === 1) {
           next.delete("page");
@@ -501,7 +468,7 @@ export function AssignmentPage() {
           <p className="mb-4 text-sm text-muted">
             Выбрано {selectedSources.length} из {MAX_SOURCES} источников для сравнения.
             Изменение источников запускает
-            пересчёт сходства, но не анализа ИИ.
+            пересчёт сходства.
           </p>
           {selectedSources.length >= MAX_SOURCES && (
             <p role="status" className="mb-3 text-sm text-muted">
@@ -774,32 +741,10 @@ export function AssignmentPage() {
       </section>
 
       <section className="panel overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
-          <label
-            htmlFor="submission-sort"
-            className="font-medium"
-          >
-            Сортировка работ
-          </label>
-
-          <select
-            id="submission-sort"
-            aria-label="Сортировка работ"
-            className="field w-full max-w-[260px]"
-            value={sort}
-            onChange={(event) =>
-              changeSort(
-                event.target.value as SubmissionSort,
-              )
-            }
-          >
-            <option value="similarity">
-              По сходству (Structsim)
-            </option>
-            <option value="ai">
-              По AI-оценке
-            </option>
-          </select>
+        <div className="border-b border-line p-4">
+          <h2 className="font-medium">
+            Работы по сходству (Structsim)
+          </h2>
         </div>
 
         {submissionsQuery.isPending && (
@@ -889,9 +834,6 @@ export function AssignmentPage() {
                         Сходство
                       </th>
                       <th scope="col" className="th">
-                        ИИ-генерация
-                      </th>
-                      <th scope="col" className="th">
                         Сдано
                       </th>
                       <th scope="col" className="th">
@@ -946,12 +888,6 @@ export function AssignmentPage() {
                             <td className="td">
                               <ScoreCell
                                 score={item.similarity}
-                              />
-                            </td>
-
-                            <td className="td">
-                              <ScoreCell
-                                score={item.ai}
                               />
                             </td>
 

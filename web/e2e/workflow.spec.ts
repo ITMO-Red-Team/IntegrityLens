@@ -1,3 +1,4 @@
+
 import { zipSync, strToU8 } from "fflate";
 import { test, expect, type Page } from "@playwright/test";
 
@@ -86,7 +87,6 @@ test("real backend: registration, submissions, comparison, reset, sources and de
     await expect(second.getByLabel("ZIP-архив", { exact: true })).toBeVisible();
     await submit(second, java.replace("42", "47"));
 
-    // The already-open teacher page must discover new work and finished scores without a reload.
     await expect(teacher.getByRole("link", { name: /Открыть работу A-/ })).toHaveCount(2);
     await expect(teacher.locator("tbody")).not.toContainText("В анализе", { timeout: 180_000 });
     await expect(teacher.locator("tbody")).not.toContainText("Ошибка");
@@ -94,9 +94,23 @@ test("real backend: registration, submissions, comparison, reset, sources and de
     const firstRow = teacher.getByRole("row").filter({ hasText: "E2E First Student" });
     await expect(firstRow).toBeVisible();
     await teacher.screenshot({ path: test.info().outputPath("assignment.png"), fullPage: true });
-    await teacher.getByLabel("Сортировка работ").selectOption("ai");
-    await expect(teacher).toHaveURL(/sort=ai/);
-    await teacher.getByLabel("Сортировка работ").selectOption("similarity");
+
+    await expect(
+      teacher.getByRole("heading", {
+        name: "Работы по сходству (Structsim)",
+      }),
+    ).toBeVisible();
+
+    await expect(
+      teacher.getByRole("columnheader", {
+        name: "ИИ-генерация",
+      }),
+    ).toHaveCount(0);
+
+    await expect(
+      teacher.getByLabel("Сортировка работ"),
+    ).toHaveCount(0);
+
     await firstRow.getByRole("link").click();
     await expect(teacher.getByRole("heading", { name: "Исходный Java-код" })).toBeVisible();
     await expect(teacher.locator("pre")).toContainText("Проверка UTF-8");
@@ -137,7 +151,6 @@ test("real backend: registration, submissions, comparison, reset, sources and de
     await expect(teacher).toHaveURL(/\/assignments$/);
     await second.goto(source.link);
     await expect(second.getByRole("heading", { name: "Не удалось открыть задание" })).toBeVisible();
-    // A student cannot read the teacher's assignment, including by a direct API request.
     const forbidden = await second.request.get(target.url.replace("/assignments/", "/api/assignments/"));
     expect(forbidden.status()).toBe(403);
     await teacher.getByRole("button", { name: "Выйти", exact: true }).click();

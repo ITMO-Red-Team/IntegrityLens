@@ -2,21 +2,13 @@
 import {
   render,
   screen,
-  waitFor,
   within,
 } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import {
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "../../App";
 import { server } from "../../test/setup";
-
 import {
   MOCK_IDS,
   mockSubmissions,
@@ -37,55 +29,39 @@ function authenticateTeacher() {
 const items =
   mockSubmissions[MOCK_IDS.success]?.items ?? [];
 
-if (items.length !== 2) {
-  throw new Error(
-    "Для сортировки нужны две тестовые работы",
+function mockSortedSubmissions() {
+  const requests = vi.fn();
+
+  server.use(
+    http.get(
+      "*/api/assignments/:assignmentId/submissions",
+      ({ request }) => {
+        const url = new URL(request.url);
+
+        requests(
+          url.searchParams.get("sort"),
+          url.searchParams.get("page"),
+          url.searchParams.get("pageSize"),
+        );
+
+        return HttpResponse.json({
+          page: 1,
+          pageSize: 20,
+          total: items.length,
+          items,
+        });
+      },
+    ),
   );
-}
 
-function workLinks() {
-  const table = screen.getByRole("table");
-
-  return within(table).getAllByRole("link", {
-    name: /^Открыть работу /,
-  });
-}
-
-function firstWorkHref() {
-  return workLinks()[0]?.getAttribute("href");
+  return requests;
 }
 
 describe("Серверная сортировка работ", () => {
-  it("переключает сортировку с Structsim на AI через API", async () => {
+  it("запрашивает работы по сходству и сохраняет порядок API", async () => {
     authenticateTeacher();
 
-    const requests = vi.fn();
-
-    server.use(
-      http.get(
-        "*/api/assignments/:assignmentId/submissions",
-        ({ request }) => {
-          const url = new URL(request.url);
-
-          const sort =
-            url.searchParams.get("sort");
-
-          requests(sort);
-
-          return HttpResponse.json({
-            page: 1,
-            pageSize: 20,
-            total: 2,
-            items:
-              sort === "ai"
-                ? [...items].reverse()
-                : [...items],
-          });
-        },
-      ),
-    );
-
-    const user = userEvent.setup();
+    const requests = mockSortedSubmissions();
 
     render(
       <App
@@ -95,102 +71,38 @@ describe("Серверная сортировка работ", () => {
       />,
     );
 
-    await screen.findByRole("table");
+    const table = await screen.findByRole("table");
 
-    const select = screen.getByRole(
-      "combobox",
-      {
-        name: "Сортировка работ",
-      },
-    );
-
-    expect(select).toHaveValue(
+    expect(requests).toHaveBeenCalledWith(
       "similarity",
+      "1",
+      "20",
     );
 
-    await waitFor(() => {
-      expect(requests).toHaveBeenCalledWith(
-        "similarity",
-      );
+    const links = within(table).getAllByRole("link", {
+      name: /^Открыть работу /,
     });
 
-    expect(firstWorkHref()).toBe(
-      `/assignments/${MOCK_IDS.success}/submissions/${items[0]?.submissionId}`,
-    );
-
-    const initialLabels = workLinks().map((link) => link.textContent);
-
-    await user.selectOptions(
-      select,
-      "ai",
-    );
-
-    expect(select).toHaveValue("ai");
-
-    await waitFor(() => {
-      expect(requests).toHaveBeenCalledWith(
-        "ai",
-      );
-    });
-
-    const expectedFirstWork = items[1];
-
-    if (!expectedFirstWork) {
-      throw new Error(
-        "Не найдена тестовая работа",
-      );
-    }
-
-    // Каждый раз ищем таблицу заново.
-    // Не используем DOM-ссылку,
-    // полученную до смены сортировки.
-    await waitFor(() => {
-      expect(firstWorkHref()).toBe(
-        `/assignments/${MOCK_IDS.success}/submissions/${expectedFirstWork.submissionId}`,
-      );
-      expect(workLinks().map((link) => link.textContent)).toEqual(
-        [...initialLabels].reverse(),
-      );
-    });
-
-    await user.selectOptions(
-      select,
-      "similarity",
-    );
-
-    await waitFor(() => {
-      expect(firstWorkHref()).toBe(
-        `/assignments/${MOCK_IDS.success}/submissions/${items[0]?.submissionId}`,
-      );
-    });
-  });
-
-  it("восстанавливает выбранную сортировку из URL", async () => {
-    authenticateTeacher();
-
-    const requests = vi.fn();
-
-    server.use(
-      http.get(
-        "*/api/assignments/:assignmentId/submissions",
-        ({ request }) => {
-          const url = new URL(request.url);
-
-          requests(
-            url.searchParams.get("sort"),
-            url.searchParams.get("page"),
-            url.searchParams.get("pageSize"),
-          );
-
-          return HttpResponse.json({
-            page: 1,
-            pageSize: 20,
-            total: items.length,
-            items,
-          });
-        },
+    expect(
+      links.map((link) => link.getAttribute("href")),
+    ).toEqual(
+      items.map(
+        (item) =>
+          `/assignments/${MOCK_IDS.success}/submissions/${item.submissionId}`,
       ),
     );
+
+    expect(
+      screen.queryByRole("combobox", {
+        name: "Сортировка работ",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("игнорирует устаревшую AI-сортировку из URL", async () => {
+    authenticateTeacher();
+
+    const requests = mockSortedSubmissions();
 
     render(
       <App
@@ -200,20 +112,18 @@ describe("Серверная сортировка работ", () => {
       />,
     );
 
-    expect(
-      await screen.findByRole("table"),
-    ).toBeInTheDocument();
-
-    expect(
-      screen.getByRole("combobox", {
-        name: "Сортировка работ",
-      }),
-    ).toHaveValue("ai");
+    await screen.findByRole("table");
 
     expect(requests).toHaveBeenCalledWith(
-      "ai",
+      "similarity",
       "1",
       "20",
     );
+
+    expect(
+      requests.mock.calls.every(
+        ([sort]) => sort === "similarity",
+      ),
+    ).toBe(true);
   });
 });

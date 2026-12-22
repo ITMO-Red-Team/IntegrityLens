@@ -71,13 +71,8 @@ export const studentWorkReadHandlers = [
           status: "pending",
           value: null,
         },
-        ai: {
-          status: "pending",
-          value: null,
-        },
         files: work.files.map(({ fileId, relativePath, sizeBytes }) => ({ fileId, relativePath, sizeBytes })),
         emptyDirectories: [],
-        suspicious: [],
         similar: [],
       };
 

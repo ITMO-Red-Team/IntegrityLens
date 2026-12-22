@@ -149,15 +149,15 @@ class Api:
     def rows(self, assignment, teacher, query=""):
         return self.call("GET", assignment + "/submissions" + query, 200, session=teacher)[0]
 
-    def wait_scores(self, assignment, teacher, work, expected, timeout):
+    def wait_similarity(self, assignment, teacher, work, expected, timeout):
         deadline = time.monotonic() + timeout
         while True:
             result, _ = self.call("GET", f"{assignment}/submissions/{work}", 200, session=teacher)
-            actual = result["similarity"]["status"], result["ai"]["status"]
+            actual = result["similarity"]["status"]
             if actual == expected:
                 return result
-            if any(a != e and a != "pending" for a, e in zip(actual, expected)) or time.monotonic() >= deadline:
-                raise AssertionError(f"Expected Structsim and AI {expected}, got {actual}: {result}")
+            if actual != "pending" or time.monotonic() >= deadline:
+                raise AssertionError(f"Expected Structsim {expected}, got {actual}: {result}")
             time.sleep(1)
 
     def check_coverage(self):
@@ -187,7 +187,7 @@ def session_cookie(headers, age):
     return session
 
 
-def smoke(api, timeout, expect_ai_failure=False):
+def smoke(api, timeout):
     api.call("GET", "/api/health", 200)
     published, _ = api.call("GET", "/openapi.yaml", 200)
     assert published == SPEC_PATH.read_bytes()
@@ -238,7 +238,7 @@ def smoke(api, timeout, expect_ai_failure=False):
     api.call("PUT", target + "/sources", 404, session=outsider, body={"sourceAssignmentIds": []})
     assert api.rows(target, teacher)["items"] == []
     api.call("GET", target + "/submissions?pageSize=101", 422, session=teacher)
-    api.call("GET", target + "/submissions?sort=wrong", 422, session=teacher)
+    api.call("GET", target + "/submissions?sort=ai", 422, session=teacher)
     print("Authentication, permissions, assignments and OpenAPI routes checked", flush=True)
 
     api.call("GET", target_link, 401)
@@ -268,6 +268,8 @@ def smoke(api, timeout, expect_ai_failure=False):
 
     historical = api.submit(source_link, first)
     single, _ = api.call("GET", f"{source}/submissions/{historical['submissionId']}", 200, session=teacher)
+    assert "ai" not in single and "suspicious" not in single
+    assert api.call("GET", source, 200, session=teacher)[0]["analysis"] == {"completed": 1, "failed": 0}
     assert single["similarity"] == {"status": "not_applicable", "value": None}
 
     with ThreadPoolExecutor(2) as pool:
@@ -299,9 +301,8 @@ def smoke(api, timeout, expect_ai_failure=False):
     api.call("PUT", source + "/sources", 200, session=teacher, body={"sourceAssignmentIds": [target_id]})
     unchanged, _ = api.call("PUT", target + "/sources", 200, session=teacher, body={"sourceAssignmentIds": [source_id]})
     assert unchanged["submissionUrl"] == initial["submissionUrl"]
-    ai_state = "failed" if expect_ai_failure else "ok"
-    detail = api.wait_scores(target, teacher, a, ("ok", ai_state), timeout)
-    api.wait_scores(target, teacher, b, ("ok", ai_state), timeout)
+    detail = api.wait_similarity(target, teacher, a, "ok", timeout)
+    api.wait_similarity(target, teacher, b, "ok", timeout)
     assert {item["submissionId"] for item in detail["similar"]} == {b, old_a, old_b}
     assert detail["similarity"]["value"] == max(item["score"]["value"] for item in detail["similar"])
     assert {item["assignmentId"] for item in detail["similar"]} == {target_id, source_id}
@@ -313,25 +314,21 @@ def smoke(api, timeout, expect_ai_failure=False):
     fragments = direct["methods"]["structsim"]["fragments"]
     assert direct["filesA"] == reverse["filesB"] == catalog["files"]
     assert any(f["a"]["fileId"] == fid and f["b"]["fileId"] == old_fid for f in fragments)
-    if expect_ai_failure:
-        assert detail["ai"]["reason"]["relativePath"] == "src/Example.java"
-    else:
-        assert all(span["fileId"] in {f["fileId"] for f in catalog["files"]} for span in detail["suspicious"])
     assert fragments and reverse["methods"]["structsim"]["fragments"] == [
         {"a": fragment["b"], "b": fragment["a"]} for fragment in fragments
     ]
-    score_sort = "similarity" if expect_ai_failure else "ai"
-    first_page = api.rows(target, teacher, f"?sort={score_sort}&pageSize=1")
-    second_page = api.rows(target, teacher, f"?sort={score_sort}&pageSize=1&page=2")
+    first_page = api.rows(target, teacher, "?sort=similarity&pageSize=1")
+    second_page = api.rows(target, teacher, "?sort=similarity&pageSize=1&page=2")
     assert first_page["total"] == second_page["total"] == 2
     both = [first_page["items"][0], second_page["items"][0]]
-    assert both == sorted(both, key=lambda row: (-row[score_sort]["value"], row["submissionId"]))
+    assert all("ai" not in row for row in both)
+    assert both == sorted(both, key=lambda row: (-row["similarity"]["value"], row["submissionId"]))
     assert api.rows(target, teacher, "?page=10000")["items"] == []
     summary, _ = api.call("GET", target, 200, session=teacher)
     assert summary["submissionCount"] == 2 and summary["analysis"] == {
-        "completed": 2, "failed": 2 if expect_ai_failure else 0
+        "completed": 2, "failed": 0
     }
-    print("Uploads, direct-source comparison, Structsim results and AI states checked", flush=True)
+    print("Uploads, direct-source comparison, Structsim results and progress checked", flush=True)
 
     reset = f"{target}/students/{first_user['id']}/reset"
     api.call("POST", reset, 409, session=teacher, code="SUBMISSION_CHANGED", body={"expectedSubmissionId": b})
@@ -346,8 +343,8 @@ def smoke(api, timeout, expect_ai_failure=False):
     api.call("GET", f"{target}/submissions/{a}", 404, session=teacher)
     api.call("GET", f"{target}/pairs/{a}/{b}", 404, session=teacher)
     api.call("GET", f"{source}/pairs/{a}/{old_a}", 404, session=teacher)
-    api.wait_scores(source, teacher, old_a, ("ok", ai_state), timeout)
-    replaced = api.wait_scores(target, teacher, replacement, ("ok", ai_state), timeout)
+    api.wait_similarity(source, teacher, old_a, "ok", timeout)
+    api.wait_similarity(target, teacher, replacement, "ok", timeout)
 
     for _ in range(2):
         api.call("DELETE", source, 204, session=teacher)
@@ -357,27 +354,28 @@ def smoke(api, timeout, expect_ai_failure=False):
     api.call("GET", f"{target}/pairs/{replacement}/{old_a}", 404, session=teacher)
     current, _ = api.call("GET", target, 200, session=teacher)
     assert current["sourceAssignmentIds"] == [] and current["submissionUrl"] == initial["submissionUrl"]
-    refreshed = api.wait_scores(target, teacher, replacement, ("ok", ai_state), timeout)
+    refreshed = api.wait_similarity(target, teacher, replacement, "ok", timeout)
     assert [item["submissionId"] for item in refreshed["similar"]] == [b]
-    assert refreshed["ai"] == replaced["ai"]
 
     mixed_id, mixed_link = api.assignment(teacher, "Задание с неразобранной работой")
     mixed = "/api/assignments/" + mixed_id
     good = api.submit(mixed_link, first)["submissionId"]
     malformed_java = (REPO_ROOT / "worker/core/known/broken.java").read_bytes()
     malformed = api.submit(mixed_link, second, malformed_java)["submissionId"]
-    failed = api.wait_scores(mixed, teacher, good, ("failed", ai_state), timeout)
+    failed = api.wait_similarity(mixed, teacher, good, "failed", timeout)
     assert failed["similarity"]["reason"]["code"] == "PAIR_NOT_PARSED"
 
     _, third = api.auth(f"third-{suffix}@example.org", "student", "Третий студент")
     good_peer = api.submit(mixed_link, third, JAVA.replace(b"evaluate(42)", b"evaluate(47)"))["submissionId"]
-    good_detail = api.wait_scores(mixed, teacher, good, ("ok", ai_state), timeout)
+    good_detail = api.wait_similarity(mixed, teacher, good, "ok", timeout)
     expected_pair, _ = api.call("GET", f"{mixed}/pairs/{good}/{good_peer}", 200, session=teacher)
     assert good_detail["similarity"] == expected_pair["score"]
     scores = {row["submissionId"]: row["similarity"] for row in api.rows(mixed, teacher)["items"]}
     assert scores[good] == scores[good_peer] == expected_pair["score"]
     assert scores[malformed]["reason"]["relativePath"] == "src/Example.java"
     assert scores[malformed]["status"] == "failed" and scores[malformed]["reason"]["code"] == "NOT_PARSED"
+
+    assert api.call("GET", mixed, 200, session=teacher)[0]["analysis"] == {"completed": 3, "failed": 1}
 
     for active in (teacher, None):
         _, headers = api.call("POST", "/api/auth/logout", 204, session=active)
@@ -393,9 +391,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://localhost:8080")
     parser.add_argument("--timeout", type=float, default=300, help="Maximum wait per submission in seconds")
-    parser.add_argument("--expect-ai-failure", action="store_true")
     args = parser.parse_args()
-    smoke(Api(args.base), args.timeout, args.expect_ai_failure)
+    smoke(Api(args.base), args.timeout)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-# Движок ai по файловому контракту: очередь подключается внешним адаптером.
+# Файловый движок для воспроизведения исследования
 # Модель скачивается при сборке из релиза репозитория (sha256 проверяется) и лежит
 # отдельным stage: код воркера меняется часто, модель — нет.
 FROM python:3.11-slim AS model
@@ -60,21 +60,3 @@ RUN mkdir -p /home/app && chown -R app:app /home/app
 USER app
 ENTRYPOINT ["python", "-m", "worker.ai"]
 CMD ["--help"]
-
-FROM ai AS ai-worker
-USER root
-COPY worker/requirements.txt worker/requirements.txt
-RUN --mount=type=cache,target=/root/.cache/uv uv pip install --python .venv/bin/python -r worker/requirements.txt
-COPY worker/__main__.py worker/archives.py worker/
-USER app
-ENTRYPOINT ["python", "-m", "worker"]
-CMD []
-
-FROM python:3.12.11-slim AS ai-mock-worker
-WORKDIR /app
-COPY worker/requirements.txt worker/requirements.txt
-RUN pip install --no-cache-dir -r worker/requirements.txt && useradd --system --uid 10001 app
-COPY worker/__init__.py worker/__main__.py worker/archives.py worker/
-COPY worker/ai worker/ai
-USER app
-ENTRYPOINT ["python", "-m", "worker"]

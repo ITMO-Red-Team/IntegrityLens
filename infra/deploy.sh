@@ -36,8 +36,7 @@ compose=(docker compose --env-file "$1/.env" -f infra/docker-compose.yml)
 "${compose[@]}" build api
 "${compose[@]}" build minio-init
 "${compose[@]}" build worker-structsim
-"${compose[@]}" build worker-ai
-"${compose[@]}" up -d --wait --wait-timeout 240
+"${compose[@]}" up -d --remove-orphans --wait --wait-timeout 240
 "${compose[@]}" ps
 curl --fail --silent --show-error http://127.0.0.1:8080/api/health
 REMOTE

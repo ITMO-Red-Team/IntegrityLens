@@ -138,7 +138,7 @@ describe("Экран «Работы задания»", () => {
     ).toBeInTheDocument();
   });
 
-  it("показывает результат Structsim независимо от состояния AI", async () => {
+  it("показывает ожидание результата Structsim", async () => {
     authenticateTeacher();
 
     renderAssignment(MOCK_IDS.pending);
@@ -146,12 +146,8 @@ describe("Экран «Работы задания»", () => {
     const table = await screen.findByRole("table");
 
     expect(
-      within(table).getByText("0.82"),
+      within(table).getByText("В анализе…"),
     ).toBeInTheDocument();
-
-    expect(
-      within(table).queryByText("В анализе…"),
-    ).not.toBeInTheDocument();
   });
 
   it("показывает ошибку получения работ", async () => {

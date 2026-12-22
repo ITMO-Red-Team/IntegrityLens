@@ -85,11 +85,6 @@ describe("Чтение студенческих работ", () => {
       "pending",
     );
 
-    expect(detail.ai.status).toBe(
-      "pending",
-    );
-
-    expect(detail.suspicious).toEqual([]);
     expect(detail.similar).toEqual([]);
 
     expect(

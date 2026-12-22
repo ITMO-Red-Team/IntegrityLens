@@ -71,7 +71,7 @@ describe("Target API: submissions", () => {
     expect(status).toBe(200);
     expect(body.total).toBe(2);
     expect(body.items[0]?.similarity.status).toBe("ok");
-    expect(body.items[0]?.ai.status).toBe("ok");
+    expect(body.items[0]).not.toHaveProperty("ai");
   });
 
   it("returns empty submissions", async () => {
@@ -88,8 +88,8 @@ describe("Target API: submissions", () => {
       `/assignments/${MOCK_IDS.pending}/submissions`,
     );
 
-    expect(body.items[0]?.ai.status).toBe("pending");
-    expect(body.items[0]?.ai.value).toBeNull();
+    expect(body.items[0]?.similarity.status).toBe("pending");
+    expect(body.items[0]?.similarity.value).toBeNull();
   });
 
   it("returns failed analysis", async () => {
@@ -125,7 +125,7 @@ describe("Target API: submissions", () => {
 
   it("rejects invalid sorting", async () => {
     const { status } = await getJson<unknown>(
-      `/assignments/${MOCK_IDS.success}/submissions?sort=wrong`,
+      `/assignments/${MOCK_IDS.success}/submissions?sort=ai`,
     );
 
     expect(status).toBe(422);
@@ -146,11 +146,11 @@ describe("Target API: submission details", () => {
 
     expect(status).toBe(200);
     expect(body.submissionId).toBe(id);
-    expect(body.suspicious).toBeDefined();
+    expect(body).not.toHaveProperty("suspicious");
     expect(body.similar).toBeDefined();
   });
 
-  it("has no suspicious ranges when AI is pending", async () => {
+  it("returns pending similarity in submission details", async () => {
     const list = await getJson<SubmissionList>(
       `/assignments/${MOCK_IDS.pending}/submissions`,
     );
@@ -161,8 +161,8 @@ describe("Target API: submission details", () => {
       `/assignments/${MOCK_IDS.pending}/submissions/${id}`,
     );
 
-    expect(body.ai.status).toBe("pending");
-    expect(body.suspicious).toEqual([]);
+    expect(body.similarity.status).toBe("pending");
+    expect(body.similarity.value).toBeNull();
   });
 });
 

@@ -7,7 +7,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -22,19 +21,13 @@ class AnalysisRead {
             with scores as (
                 select s.id, a.id as assignment_id, s.student_id, u.full_name, s.submitted_at,
                     s.empty_directories::text, sf.id as sim_file, sf.relative_path as sim_path,
-                    af.id as ai_file, af.relative_path as ai_path,
                     case when sim.id is null then 'not_applicable'
                          when sim.status in ('queued', 'running') then 'pending'
                          when sim.status <> 'done' or input.parse_error_code is not null
                              or pairs.other_reason is not null or pairs.value is null then 'failed'
                          else 'ok' end as sim_status,
                     coalesce(input.parse_error_code, pairs.other_reason, sim.error_code, 'PAIR_NOT_PARSED') as sim_reason,
-                    pairs.value as sim_value,
-                    case when ai.id is null or ai.status in ('queued', 'running') then 'pending'
-                         when ai.status = 'done' and result.score is not null then 'ok'
-                         else 'failed' end as ai_status,
-                    coalesce(result.reason_code, ai.error_code, 'RESULT_MISSING') as ai_reason,
-                    result.score as ai_value, result.suspicious::text as suspicious
+                    pairs.value as sim_value
                 from assignments a
                 join submission_slots slot on slot.assignment_id = a.id
                 join submissions s on s.id = slot.current_submission_id
@@ -50,10 +43,6 @@ class AnalysisRead {
                     from similarity_results p
                     where p.run_id = sim.id and (p.a = s.id or p.b = s.id)
                 ) pairs on true
-                left join analysis_runs ai on ai.submission_id = s.id and ai.method = 'ai'
-                    and ai.method_version = :aiVersion
-                left join ai_results result on result.run_id = ai.id
-                left join submission_files af on af.id = result.error_file_id
                 where a.deleted_at is null
                     and (cast(:teacherId as uuid) is null or a.teacher_id = :teacherId)
                     and (cast(:assignmentId as uuid) is null or a.id = :assignmentId)
@@ -62,30 +51,23 @@ class AnalysisRead {
             """;
     private static final String COUNTS = STATUS + """
             select assignment_id, count(*) as total,
-                count(*) filter (where sim_status <> 'pending' and ai_status <> 'pending') as completed,
-                count(*) filter (where sim_status <> 'pending' and ai_status <> 'pending'
-                    and (sim_status = 'failed' or ai_status = 'failed')) as failed
+                count(*) filter (where sim_status <> 'pending') as completed,
+                count(*) filter (where sim_status = 'failed') as failed
             from scores
             group by assignment_id
             """;
     private static final String SCORES = STATUS + """
             select * from scores
-            order by case
-                when :sort = 'ai' and ai_status = 'ok' then ai_value
-                when :sort = 'similarity' and sim_status = 'ok' then sim_value
-                end desc nulls last, id
+            order by case when sim_status = 'ok' then sim_value end desc nulls last, id
             limit :pageSize offset :offset
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper json;
-    private final String aiVersion;
 
-    AnalysisRead(NamedParameterJdbcTemplate jdbc, ObjectMapper json,
-                 @Value("${integritylens.analysis.ai-version}") String aiVersion) {
+    AnalysisRead(NamedParameterJdbcTemplate jdbc, ObjectMapper json) {
         this.jdbc = jdbc;
         this.json = json;
-        this.aiVersion = aiVersion;
     }
 
     Map<UUID, Counts> countsForTeacher(UUID teacher) {
@@ -97,7 +79,7 @@ class AnalysisRead {
     }
 
     private Map<UUID, Counts> counts(UUID teacher, UUID assignment) {
-        var params = new MapSqlParameterSource().addValue("aiVersion", aiVersion).addValue("submissionId", null)
+        var params = new MapSqlParameterSource().addValue("submissionId", null)
                 .addValue("teacherId", teacher).addValue("assignmentId", assignment);
         return jdbc.query(COUNTS, params, rs -> {
             Map<UUID, Counts> counts = new HashMap<>();
@@ -110,8 +92,8 @@ class AnalysisRead {
     }
 
     SubmissionList list(UUID assignment, String sort, int page, int pageSize) {
-        if (!sort.equals("ai") && !sort.equals("similarity")) {
-            throw ApiException.invalid("Допускается сортировка по similarity или ai.");
+        if (!sort.equals("similarity")) {
+            throw ApiException.invalid("Допускается сортировка по similarity.");
         }
         int total = jdbc.queryForObject("""
                 select count(*) from submission_slots where assignment_id = :assignmentId and current_submission_id is not null
@@ -120,24 +102,23 @@ class AnalysisRead {
         if (offset >= total) {
             return new SubmissionList(List.of(), page, pageSize, total);
         }
-        List<SubmissionRow> items = jdbc.query(SCORES, scoreParams(assignment, null, sort, pageSize, offset),
+        List<SubmissionRow> items = jdbc.query(SCORES, scoreParams(assignment, null, pageSize, offset),
                 (rs, index) -> row(rs));
         return new SubmissionList(items, page, pageSize, total);
     }
 
     SubmissionDetail detail(AssignmentRow assignment, UUID submission) {
-        return jdbc.query(SCORES, scoreParams(assignment.id(), submission, "similarity", 1, 0), (rs, index) -> {
+        return jdbc.query(SCORES, scoreParams(assignment.id(), submission, 1, 0), (rs, index) -> {
             var row = row(rs);
             return new SubmissionDetail(row.submissionId(), row.studentId(), row.fullName(), row.submittedAt(),
-                    row.similarity(), row.ai(),
-                    row.ai().status().equals("ok") ? json.readTree(rs.getString("suspicious")) : json.createArrayNode(),
-                    similar(assignment, submission), files(submission), json.readTree(rs.getString("empty_directories")));
+                    row.similarity(), similar(assignment, submission), files(submission),
+                    json.readTree(rs.getString("empty_directories")));
         }).stream().findFirst().orElseThrow(ApiException::notFound);
     }
 
-    private MapSqlParameterSource scoreParams(UUID assignment, UUID submission, String sort, int pageSize, long offset) {
-        return new MapSqlParameterSource().addValue("aiVersion", aiVersion).addValue("teacherId", null).addValue("assignmentId", assignment)
-                .addValue("submissionId", submission).addValue("sort", sort)
+    private MapSqlParameterSource scoreParams(UUID assignment, UUID submission, int pageSize, long offset) {
+        return new MapSqlParameterSource().addValue("teacherId", null).addValue("assignmentId", assignment)
+                .addValue("submissionId", submission)
                 .addValue("pageSize", pageSize).addValue("offset", offset);
     }
 
@@ -202,16 +183,16 @@ class AnalysisRead {
 
     private static SubmissionRow row(ResultSet rs) throws SQLException {
         return new SubmissionRow(rs.getObject("id", UUID.class), rs.getObject("student_id", UUID.class),
-                rs.getString("full_name"), Inputs.instant(rs, "submitted_at"), score(rs, "sim"), score(rs, "ai"));
+                rs.getString("full_name"), Inputs.instant(rs, "submitted_at"), score(rs));
     }
 
-    private static Score score(ResultSet rs, String prefix) throws SQLException {
-        return switch (rs.getString(prefix + "_status")) {
-            case "ok" -> Score.ok(rs.getDouble(prefix + "_value"));
+    private static Score score(ResultSet rs) throws SQLException {
+        return switch (rs.getString("sim_status")) {
+            case "ok" -> Score.ok(rs.getDouble("sim_value"));
             case "pending" -> Score.pending();
             case "not_applicable" -> Score.notApplicable();
-            default -> Score.failed(rs.getString(prefix + "_reason"),
-                    rs.getObject(prefix + "_file", UUID.class), rs.getString(prefix + "_path"));
+            default -> Score.failed(rs.getString("sim_reason"),
+                    rs.getObject("sim_file", UUID.class), rs.getString("sim_path"));
         };
     }
 

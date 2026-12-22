@@ -138,7 +138,7 @@ export interface paths {
         get?: never;
         /**
          * Replace the assignment's source assignments
-         * @description Источники — другие неудалённые задания этого преподавателя. Изменение набора пересчитывает сходство, но не AI. Неизменный набор не меняет ревизию; название и ссылка сохраняются.
+         * @description Источники — другие неудалённые задания этого преподавателя. Изменение набора пересчитывает сходство. Неизменный набор не меняет ревизию; название и ссылка сохраняются.
          */
         put: operations["updateAssignmentSources"];
         post?: never;
@@ -182,7 +182,7 @@ export interface paths {
         };
         /**
          * Получить список работ с оценками и данными студентов
-         * @description Оценки Structsim и AI независимы. По умолчанию сортировка по similarity; по убыванию, null в конце, при равенстве UUID по возрастанию. Сортировка перед пагинацией. ФИО скрывает frontend.
+         * @description Сортировка по similarity по убыванию, null в конце, при равенстве UUID по возрастанию. Сортировка перед пагинацией. ФИО скрывает frontend.
          */
         get: operations["listAssignmentSubmissions"];
         put?: never;
@@ -206,7 +206,7 @@ export interface paths {
         /**
          * Get a submission and its analysis details
          * @description Работа должна быть текущей сдачей собственного задания assignmentId.
-         *     Возвращает оценки и похожие работы в контексте актуального набора сравнения
+         *     Возвращает оценку сходства и похожие работы в контексте актуального набора сравнения
          *     этого задания. При открытии работы источника как основной frontend использует
          *     assignmentId из SimilarWork. Удалённое задание или нетекущая сдача дают 404.
          */
@@ -290,7 +290,7 @@ export interface paths {
          *     Разрешены только каталоги и файлы .java в строгом UTF-8, хотя бы один непустой.
          *     Относительные пути уникальны после NFC-нормализации. Лимиты возвращает GET.
          *     Ошибка приёма не расходует попытку. Синтаксис проверяется при анализе.
-         *     Сдача и постановка анализа в очередь атомарны в PostgreSQL.
+         *     При наличии пар для сравнения сдача и постановка анализа в очередь атомарны в PostgreSQL.
          *     Ошибка анализа после приёма не отменяет сдачу.
          */
         post: operations["submitWork"];
@@ -352,9 +352,8 @@ export interface components {
         AssignmentSummary: components["schemas"]["AssignmentBase"];
         /**
          * @description Прогресс анализа текущих сдач по актуальной ревизии. Работа входит в completed,
-         *     когда обе оценки имеют терминальное состояние ok, failed или not_applicable.
-         *     Если хотя бы одна оценка pending, работа не завершена. failed — число завершённых
-         *     работ с хотя бы одной ошибочной оценкой. Ошибка одного метода не скрывает другой.
+         *     когда оценка Structsim имеет статус ok, failed или not_applicable.
+         *     В failed входят только работы со статусом failed.
          *     0 <= failed <= completed <= submissionCount. При пересчёте completed может уменьшиться.
          */
         AssignmentAnalysisProgress: {
@@ -415,7 +414,7 @@ export interface components {
             /** Format: date-time */
             submittedAt: string;
         };
-        /** @description Независимая оценка метода. Structsim ожидает завершения всех пар и исключает неразобранных кандидатов из максимума по успешным парам. Без кандидатов для сравнения — not_applicable. Ошибка разбора самой сдачи или другой сбой анализа дают failed. AI рассчитывается отдельно. */
+        /** @description Structsim ожидает завершения всех пар и исключает неразобранных кандидатов из максимума по успешным парам. Без кандидатов для сравнения — not_applicable. Ошибка разбора самой сдачи или другой сбой анализа дают failed. */
         Score: {
             /** @enum {string} */
             status: "ok" | "pending" | "failed" | "not_applicable";
@@ -447,22 +446,12 @@ export interface components {
             assignmentTitle: string;
             score: components["schemas"]["Score"];
         };
-        /** @description UTF-8 byte range in the submitted source; endByte is exclusive. */
-        SuspiciousRange: {
-            /** Format: uuid */
-            fileId: string;
-            startByte: number;
-            endByte: number;
-            confidence: number;
-        };
         SubmissionDetail: components["schemas"]["SubmissionRowBase"] & {
             files: components["schemas"]["FileList"];
             emptyDirectories: string[];
-            /** @description Байтовые диапазоны UTF-8 от AI. Если ai.status не ok, массив пуст. */
-            suspicious: components["schemas"]["SuspiciousRange"][];
             /** @description Most similar works, ordered by similarity descending with null scores last. */
             similar: components["schemas"]["SimilarWork"][];
-        } & unknown;
+        };
         MatchFragment: {
             a: components["schemas"]["LineRange"];
             b: components["schemas"]["LineRange"];
@@ -522,7 +511,6 @@ export interface components {
             /** Format: date-time */
             submittedAt: string;
             similarity: components["schemas"]["Score"];
-            ai: components["schemas"]["Score"];
         };
     };
     responses: {
@@ -955,7 +943,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Score used for descending ordering. */
-                sort?: "similarity" | "ai";
+                sort?: "similarity";
                 /** @description Номер страницы, начиная с 1. */
                 page?: number;
                 /** @description Число работ на странице. Сортировка применяется ко всему списку до пагинации. */
@@ -969,7 +957,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Страница работ с независимыми оценками Structsim и AI и общим числом работ. */
+            /** @description Страница работ с оценками Structsim и общим числом работ. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -997,7 +985,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Submission scores, AI suspicious byte ranges, and similar work. */
+            /** @description Оценка сходства и похожие работы. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1115,7 +1103,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Работа сохранена, попытка закрыта, анализ поставлен в очередь. */
+            /** @description Работа сохранена, попытка закрыта. При наличии пар анализ поставлен в очередь. */
             201: {
                 headers: {
                     [name: string]: unknown;

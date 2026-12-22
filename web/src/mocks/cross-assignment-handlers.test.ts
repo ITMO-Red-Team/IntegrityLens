@@ -71,6 +71,7 @@ describe("Сравнение с заданиями-источниками", () =
 
     expect(reversed.a).toBe(source);
     expect(reversed.b).toBe(first);
+    expect(reversed.score).toEqual(pair.score);
   });
 
   it("запрещает сравнение с невыбранным заданием", async () => {

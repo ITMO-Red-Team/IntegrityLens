@@ -2,18 +2,15 @@ name: Backend
 
 on:
   push:
-    paths: ['web/**', 'api/**', 'worker/**', 'infra/**', 'docs/openapi.yaml', 'tools/structsim/**', 'tools/aicode/**', '.dockerignore', '.github/workflows/backend.yml']
+    paths: ['web/**', 'api/**', 'worker/**', 'infra/**', 'docs/openapi.yaml', 'tools/structsim/**', '.dockerignore', '.github/workflows/backend.yml']
   pull_request:
-    paths: ['web/**', 'api/**', 'worker/**', 'infra/**', 'docs/openapi.yaml', 'tools/structsim/**', 'tools/aicode/**', '.dockerignore', '.github/workflows/backend.yml']
+    paths: ['web/**', 'api/**', 'worker/**', 'infra/**', 'docs/openapi.yaml', 'tools/structsim/**', '.dockerignore', '.github/workflows/backend.yml']
 
 jobs:
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      AI_BUILD_TARGET: ai-mock-worker
-      AI_ENGINE: mock
-      AI_METHOD_VERSION: aicode-mock/1
       MAINTENANCE_INTERVAL: PT2S
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +29,6 @@ jobs:
       - run: mvn -f api/pom.xml test -B
       - run: pip install -r worker/requirements.txt -r infra/requirements.txt pytest -e tools/structsim
       - run: python -m unittest discover -s worker/core/tests -v
-      - run: python -m unittest discover -s worker/ai/tests -v
       - run: cargo test --release --locked --manifest-path tools/structsim/native/Cargo.toml
       - run: cargo build --release --locked --manifest-path tools/structsim/native/Cargo.toml
       - run: python -m pytest tools/structsim/tests -c tools/structsim/pyproject.toml
@@ -58,14 +54,10 @@ jobs:
             web/playwright-report/
       - run: python infra/smoke_test.py
       - run: |
-          AI_MOCK_SCENARIO=partial docker compose -p integritylens-ci -f infra/docker-compose.yml \
-            up -d --no-deps --wait worker-ai
-          python infra/smoke_test.py --expect-ai-failure
-      - run: |
-          docker compose -p integritylens-ci -f infra/docker-compose.yml stop worker-ai worker-structsim
+          docker compose -p integritylens-ci -f infra/docker-compose.yml stop worker-structsim
           docker compose -p integritylens-ci -f infra/docker-compose.yml run --rm --no-deps worker-structsim \
             python -m unittest discover -s worker/tests -v
       - if: failure()
-        run: docker compose -p integritylens-ci -f infra/docker-compose.yml logs --tail 100 api worker-structsim worker-ai
+        run: docker compose -p integritylens-ci -f infra/docker-compose.yml logs --tail 100 api worker-structsim
       - if: always()
         run: docker compose -p integritylens-ci -f infra/docker-compose.yml down -v

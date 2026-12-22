@@ -9,7 +9,6 @@ import { useSubmission } from "../../api/target/hooks";
 import type {
   Score,
   SimilarWork,
-  SuspiciousRange,
 } from "../../api/target/types";
 
 import { anonymousSubmissionLabel } from "../../lib/labels";
@@ -75,97 +74,14 @@ function ScoreCard({
   );
 }
 
-function clamp(
-  value: number,
-  minimum: number,
-  maximum: number,
-): number {
-  return Math.max(
-    minimum,
-    Math.min(maximum, value),
-  );
-}
-
 function SourceCode({
   source,
-  suspicious,
 }: {
   source: string;
-  suspicious: SuspiciousRange[];
 }) {
-  const bytes = new TextEncoder().encode(source);
-
-  const decoder = new TextDecoder("utf-8", {
-    ignoreBOM: true,
-  });
-
-  const boundaries = new Set<number>([
-    0,
-    bytes.length,
-  ]);
-
-  for (const range of suspicious) {
-    const start = clamp(
-      range.startByte,
-      0,
-      bytes.length,
-    );
-
-    const end = clamp(
-      range.endByte,
-      0,
-      bytes.length,
-    );
-
-    if (end > start) {
-      boundaries.add(start);
-      boundaries.add(end);
-    }
-  }
-
-  const sorted = [...boundaries].sort(
-    (a, b) => a - b,
-  );
-
-  const highlighted = sorted
-    .slice(0, -1)
-    .map((start, index) => {
-      const end = sorted[index + 1];
-
-      if (end === undefined) {
-        return null;
-      }
-
-      const text = decoder.decode(
-        bytes.slice(start, end),
-      );
-
-      const isSuspicious = suspicious.some(
-        (range) =>
-          range.startByte < end &&
-          range.endByte > start,
-      );
-
-      return (
-        <span
-          key={`${start}-${end}`}
-          className={
-            isSuspicious
-              ? "rounded-sm bg-violet-200 text-violet-950"
-              : undefined
-          }
-          data-suspicious={
-            isSuspicious ? "true" : undefined
-          }
-        >
-          {text}
-        </span>
-      );
-    });
-
   return (
     <pre className="overflow-auto p-4 font-mono text-xs leading-6">
-      <code>{highlighted}</code>
+      <code>{source}</code>
     </pre>
   );
 }
@@ -305,13 +221,6 @@ export function SubmissionPage() {
 
   const submission = submissionQuery.data;
 
-  const suspicious =
-    submission.ai.status === "ok"
-      ? submission.suspicious.filter(
-          (range) => range.fileId === fileId,
-        )
-      : [];
-
   return (
     <div className="flex flex-col gap-5">
       <nav className="text-sm text-muted">
@@ -338,17 +247,10 @@ export function SubmissionPage() {
         Работа {anonymousSubmissionLabel(submissionId)}
       </h1>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <ScoreCard
-          title="Сходство"
-          score={submission.similarity}
-        />
-
-        <ScoreCard
-          title="ИИ-генерация"
-          score={submission.ai}
-        />
-      </div>
+      <ScoreCard
+        title="Сходство"
+        score={submission.similarity}
+      />
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className="panel min-w-0 overflow-hidden">
@@ -408,17 +310,6 @@ export function SubmissionPage() {
             </div>
           )}
 
-          {suspicious.length > 0 && (
-            <div className="flex items-center gap-2 border-b border-line p-3 text-xs">
-              <span
-                aria-hidden="true"
-                className="h-3 w-3 rounded-sm bg-violet-200"
-              />
-
-              Подозрительные участки ИИ-генерации
-            </div>
-          )}
-
           {!fileId && (
             <p className="p-6 text-muted">
               В архиве нет доступных Java-файлов.
@@ -455,7 +346,6 @@ export function SubmissionPage() {
           {fileId && sourceQuery.isSuccess && (
             <SourceCode
               source={sourceQuery.data}
-              suspicious={suspicious}
             />
           )}
         </section>

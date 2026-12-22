@@ -1,3 +1,4 @@
+
 import { zipFile } from "../../test/archive";
 
 import {
@@ -100,7 +101,19 @@ describe("Путь от сдачи студента к просмотру пре
 
     expect(
       within(table).getAllByText("В анализе…"),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
+
+    expect(
+      within(table).getByRole("columnheader", {
+        name: "Сходство",
+      }),
+    ).toBeInTheDocument();
+
+    expect(
+      within(table).queryByRole("columnheader", {
+        name: "ИИ-генерация",
+      }),
+    ).not.toBeInTheDocument();
 
     await user.click(workLink);
 
@@ -169,7 +182,6 @@ describe("Путь от сдачи студента к просмотру пре
       receipt,
     );
 
-    // Сброс не должен удалять уже принятую работу.
     const submissions =
       await api.listSubmissions(assignment.id);
 

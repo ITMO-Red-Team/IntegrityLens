@@ -1,3 +1,4 @@
+
 import { zipFile } from "../../test/archive";
 
 import {
@@ -35,18 +36,35 @@ const OTHER_ID =
   "00000000-0000-4000-8000-000000000302";
 
 describe("HTTP-контракты нового API", () => {
-  it("preserves the source BOM for AI byte offsets", async () => {
+  it("preserves the original UTF-8 source and BOM", async () => {
     const source = "\uFEFFclass Example { /* Привет */ }\r\n";
-    server.use(http.get("*/api/submissions/:id/files/:fileId", () =>
-      new HttpResponse(new TextEncoder().encode(source), {
-        headers: { "Content-Type": "text/plain; charset=utf-8" },
-      }),
-    ));
-    expect(await api.getSource(SUBMISSION_ID, SUBMISSION_ID)).toBe(source);
+
+    server.use(
+      http.get(
+        "*/api/submissions/:id/files/:fileId",
+        () =>
+          new HttpResponse(
+            new TextEncoder().encode(source),
+            {
+              headers: {
+                "Content-Type": "text/plain; charset=utf-8",
+              },
+            },
+          ),
+      ),
+    );
+
+    expect(
+      await api.getSource(SUBMISSION_ID, SUBMISSION_ID),
+    ).toBe(source);
   });
 
   it("rejects uppercase extensions just like the backend", async () => {
-    expect(validateArchive(zipFile(["class Example {}"], "Example.ZIP"))).not.toBeNull();
+    expect(
+      validateArchive(
+        zipFile(["class Example {}"], "Example.ZIP"),
+      ),
+    ).not.toBeNull();
   });
 
   it("отправляет регистрацию и вход по OpenAPI", async () => {
@@ -120,7 +138,7 @@ describe("HTTP-контракты нового API", () => {
     );
   });
 
-  it("передаёт сортировку и пагинацию на сервер", async () => {
+  it("передаёт сортировку Structsim и пагинацию на сервер", async () => {
     const requests = vi.fn();
 
     server.use(
@@ -155,14 +173,14 @@ describe("HTTP-контракты нового API", () => {
 
     const result = await api.listSubmissions(
       ASSIGNMENT_ID,
-      "ai",
+      "similarity",
       2,
       10,
     );
 
     expect(requests).toHaveBeenCalledWith({
       assignmentId: ASSIGNMENT_ID,
-      sort: "ai",
+      sort: "similarity",
       page: "2",
       pageSize: "10",
     });
@@ -303,7 +321,10 @@ describe("HTTP-контракты нового API", () => {
 
     const receipt = await submitArchive(
       "test-token",
-      zipFile(["public class Solution {}"], "Solution.zip"),
+      zipFile(
+        ["public class Solution {}"],
+        "Solution.zip",
+      ),
     );
 
     expect(receipt.submissionId).toBe(

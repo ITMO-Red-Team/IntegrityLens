@@ -1,3 +1,4 @@
+
 import type { components } from "./schema";
 
 type Schemas = components["schemas"];
@@ -20,7 +21,6 @@ export type Score = Schemas["Score"];
 export type ScoreStatus = Score["status"];
 
 export type SimilarWork = Schemas["SimilarWork"];
-export type SuspiciousRange = Schemas["SuspiciousRange"];
 
 export type PairResult = Schemas["PairResult"];
 export type StructsimResult = Schemas["StructsimResult"];

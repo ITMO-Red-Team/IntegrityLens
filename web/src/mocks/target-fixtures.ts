@@ -25,10 +25,6 @@ export const SCORES = {
     status: "ok",
     value: 0.82,
   },
-  ai: {
-    status: "ok",
-    value: 0.18,
-  },
   pending: {
     status: "pending",
     value: null,
@@ -83,14 +79,12 @@ const createSubmission = (
   submissionId: string,
   fullName: string,
   similarity: Score,
-  ai: Score,
 ) => ({
   studentId,
   submissionId,
   fullName,
   submittedAt: "2026-11-20T14:00:00Z",
   similarity,
-  ai,
 });
 
 export const mockSubmissions: Record<string, SubmissionList> = {
@@ -104,14 +98,12 @@ export const mockSubmissions: Record<string, SubmissionList> = {
         "00000000-0000-4000-8000-000000000301",
         "Иванов Иван",
         SCORES.success,
-        SCORES.ai,
       ),
       createSubmission(
         "00000000-0000-4000-8000-000000000202",
         "00000000-0000-4000-8000-000000000302",
         "Петров Пётр",
         SCORES.notApplicable,
-        SCORES.ai,
       ),
     ],
   },
@@ -132,7 +124,6 @@ export const mockSubmissions: Record<string, SubmissionList> = {
         "00000000-0000-4000-8000-000000000203",
         "00000000-0000-4000-8000-000000000303",
         "Сидоров Алексей",
-        SCORES.success,
         SCORES.pending,
       ),
     ],
@@ -148,7 +139,6 @@ export const mockSubmissions: Record<string, SubmissionList> = {
         "00000000-0000-4000-8000-000000000304",
         "Смирнова Анна",
         SCORES.failed,
-        SCORES.ai,
       ),
     ],
   },
@@ -169,17 +159,6 @@ for (const assignment of mockAssignments) {
       ...submission,
       files: mockFiles(submission.submissionId),
       emptyDirectories: [],
-      suspicious:
-        submission.ai.status === "ok"
-          ? [
-              {
-                fileId: submission.submissionId,
-                startByte: 10,
-                endByte: 45,
-                confidence: 0.85,
-              },
-            ]
-          : [],
       similar: submissions
         .filter(
           (other) =>

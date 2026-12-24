@@ -119,7 +119,6 @@ class Submissions {
                     update submission_slots set current_submission_id = ?, can_submit = false
                     where assignment_id = ? and student_id = ?
                     """, id, assignment.id(), student);
-            queue.enqueueAi(id);
             queue.submissionChanged(assignment.id());
             jdbc.update("delete from object_deletions where storage_key = any(?)", (Object) keys.toArray(String[]::new));
             return receipt;

@@ -13,7 +13,7 @@ import type {
 const BASE =
   (import.meta.env.VITE_API_BASE as string | undefined) || "";
 
-export type SubmissionSort = "similarity" | "ai";
+export type SubmissionSort = "similarity";
 
 export class ApiError extends Error {
   constructor(
@@ -63,7 +63,6 @@ async function checkResponse(
       );
     }
   } catch {
-    // Для HTTP-ошибки без JSON используем общий текст.
   }
 
   throw error;
@@ -98,8 +97,9 @@ export async function apiTextRequest(
 
   await checkResponse(response);
 
-  // Keep a UTF-8 BOM: AI ranges are byte offsets in the original file.
-  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(await response.arrayBuffer());
+  return new TextDecoder("utf-8", {
+    ignoreBOM: true,
+  }).decode(await response.arrayBuffer());
 }
 
 export async function apiVoidRequest(

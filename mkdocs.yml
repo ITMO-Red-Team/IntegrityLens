@@ -30,7 +30,9 @@ nav:
   - Главная: index.md
   - Модель данных: data-model.md
   - Архитектура: architecture.md
+  - Алгоритм Structsim: structsim.md
   - API контракты: contracts.md
+  - Поддержка Java в Structsim: structsim-java-support.md
   - Работа с документацией: contributing.md
 markdown_extensions:
   - admonition

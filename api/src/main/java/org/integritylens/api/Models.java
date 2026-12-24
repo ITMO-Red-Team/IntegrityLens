@@ -61,14 +61,14 @@ final class Models {
     }
 
     record SubmissionRow(UUID submissionId, UUID studentId, String fullName, Instant submittedAt,
-                         Score similarity, Score ai) {}
+                         Score similarity) {}
 
     record SubmissionList(List<SubmissionRow> items, int page, int pageSize, int total) {}
 
     record SimilarWork(UUID submissionId, UUID assignmentId, String assignmentTitle, Score score) {}
 
     record SubmissionDetail(UUID submissionId, UUID studentId, String fullName, Instant submittedAt,
-                            Score similarity, Score ai, JsonNode suspicious, List<SimilarWork> similar,
+                            Score similarity, List<SimilarWork> similar,
                             List<ArchiveFile> files, JsonNode emptyDirectories) {}
 
     record Fragment(JsonNode a, JsonNode b) {}

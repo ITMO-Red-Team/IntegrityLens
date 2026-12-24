@@ -54,7 +54,6 @@ class Maintenance {
                 LOG.warn("Could not delete a stored object: {}", ex.getClass().getSimpleName());
             }
         }
-        queue.enqueueMissingAi();
         for (UUID teacher : queue.outdatedSimilarityTeachers()) {
             try {
                 transactions.executeWithoutResult(status -> {

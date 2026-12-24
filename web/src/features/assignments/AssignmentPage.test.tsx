@@ -34,7 +34,7 @@ function renderAssignment(id: string) {
 }
 
 describe("Экран «Работы задания»", () => {
-  it("показывает статистику и список работ", async () => {
+  it("показывает статистику и список работ без AI-оценок", async () => {
     authenticateTeacher();
 
     renderAssignment(MOCK_IDS.success);
@@ -56,12 +56,22 @@ describe("Экран «Работы задания»", () => {
     ).toBeInTheDocument();
 
     expect(
-      screen.getByText("0.82"),
+      within(table).getByText("0.82"),
     ).toBeInTheDocument();
 
     expect(
-      screen.getAllByText("0.18").length,
-    ).toBeGreaterThan(0);
+      within(table).queryByText("0.18"),
+    ).not.toBeInTheDocument();
+
+    expect(
+      within(table).queryByRole("columnheader", {
+        name: "ИИ-генерация",
+      }),
+    ).not.toBeInTheDocument();
+
+    expect(
+      within(table).getAllByRole("columnheader"),
+    ).toHaveLength(5);
 
     expect(
       screen.getByRole("checkbox", {
@@ -128,21 +138,15 @@ describe("Экран «Работы задания»", () => {
     ).toBeInTheDocument();
   });
 
-  it("показывает независимые состояния анализа", async () => {
+  it("показывает ожидание результата Structsim", async () => {
     authenticateTeacher();
 
     renderAssignment(MOCK_IDS.pending);
 
-    expect(
-      await screen.findByRole("table"),
-    ).toBeInTheDocument();
+    const table = await screen.findByRole("table");
 
     expect(
-      screen.getByText("В анализе…"),
-    ).toBeInTheDocument();
-
-    expect(
-      screen.getByText("0.82"),
+      within(table).getByText("В анализе…"),
     ).toBeInTheDocument();
   });
 

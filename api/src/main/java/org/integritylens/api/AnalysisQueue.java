@@ -20,34 +20,10 @@ class AnalysisQueue {
 
     private final JdbcTemplate jdbc;
     private final String structsimVersion;
-    private final String aiVersion;
 
-    AnalysisQueue(JdbcTemplate jdbc, @Value("${integritylens.analysis.structsim-version}") String structsimVersion,
-                  @Value("${integritylens.analysis.ai-version}") String aiVersion) {
+    AnalysisQueue(JdbcTemplate jdbc, @Value("${integritylens.analysis.structsim-version}") String structsimVersion) {
         this.jdbc = jdbc;
         this.structsimVersion = structsimVersion;
-        this.aiVersion = aiVersion;
-    }
-
-    void enqueueAi(UUID submissionId) {
-        jdbc.update("""
-                insert into analysis_runs(id, method, contract_version, method_version, submission_id)
-                values (?, 'ai', 'integritylens.ai/1', ?, ?)
-                """, UUID.randomUUID(), aiVersion, submissionId);
-    }
-
-    void enqueueMissingAi() {
-        jdbc.update("""
-                insert into analysis_runs(id, method, contract_version, method_version, submission_id)
-                select gen_random_uuid(), 'ai', 'integritylens.ai/1', ?, slot.current_submission_id
-                from submission_slots slot join assignments a on a.id = slot.assignment_id
-                join submissions s on s.id = slot.current_submission_id
-                where a.deleted_at is null
-                and not exists (select 1 from analysis_runs r
-                                where r.submission_id = slot.current_submission_id and r.method_version = ?)
-                for key share of s skip locked
-                on conflict (submission_id, method_version) do nothing
-                """, aiVersion, aiVersion);
     }
 
     List<UUID> outdatedSimilarityTeachers() {
@@ -94,7 +70,7 @@ class AnalysisQueue {
         int inserted = jdbc.update("""
                 with inputs as (%s)
                 insert into analysis_runs(id, method, contract_version, method_version, assignment_id, revision)
-                select ?, 'structsim', 'integritylens.core/2', ?, ?, ?
+                select ?, 'structsim', 'integritylens.core/3', ?, ?, ?
                 from inputs
                 having count(*) >= 2 and count(*) filter (where scope = 'target') >= 1
                 """.formatted(SNAPSHOT), assignment, assignment, run, structsimVersion, assignment, revision);

@@ -187,7 +187,7 @@ export const targetHandlers = [
 
       const sort = url.searchParams.get("sort") ?? "similarity";
 
-      if (sort !== "similarity" && sort !== "ai") {
+      if (sort !== "similarity") {
         return error(
           422,
           "VALIDATION_ERROR",

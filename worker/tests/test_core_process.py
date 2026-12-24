@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-ENV = {"WORKER_METHOD": "ai", "CORE_ENGINE": "mock", "MOCK_SCENARIO": "success",
-       "WORKER_METHOD_VERSION": "aicode-mock/1", "DATABASE_URL": "postgresql://unused",
+ENV = {"CORE_ENGINE": "mock", "MOCK_SCENARIO": "success",
+       "WORKER_METHOD_VERSION": "structsim-mock/2", "DATABASE_URL": "postgresql://unused",
        "S3_ENDPOINT": "http://unused", "S3_ACCESS_KEY": "unused", "S3_SECRET_KEY": "unused"}
 
 

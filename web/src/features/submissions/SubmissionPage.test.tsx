@@ -68,7 +68,7 @@ function renderPage(
 }
 
 describe("Детальный просмотр работы", () => {
-  it("показывает оценки, исходный код и похожие работы", async () => {
+  it("показывает оценку Structsim, исходный код и похожие работы без AI", async () => {
     const javaSource = "public class Example {}";
 
     server.use(
@@ -86,7 +86,6 @@ describe("Детальный просмотр работы", () => {
 
     const { container } = renderPage();
 
-    // Ждём, пока исходник полностью загрузится.
     await waitFor(() => {
       const code = container.querySelector("pre code");
 
@@ -95,12 +94,14 @@ describe("Детальный просмотр работы", () => {
     });
 
     expect(
-      screen.getByText("Сходство"),
+      screen.getByRole("heading", {
+        name: "Сходство",
+      }),
     ).toBeInTheDocument();
 
     expect(
-      screen.getByText("ИИ-генерация"),
-    ).toBeInTheDocument();
+      screen.queryByText("ИИ-генерация"),
+    ).not.toBeInTheDocument();
 
     expect(
       screen.getByRole("heading", {
@@ -108,18 +109,20 @@ describe("Детальный просмотр работы", () => {
       }),
     ).toBeInTheDocument();
 
-    // Исходный код содержит подсвеченные
-    // подозрительные участки.
-    const highlighted = container.querySelectorAll(
-      '[data-suspicious="true"]',
-    );
-
-    expect(highlighted.length).toBeGreaterThan(0);
+    expect(
+      container.querySelectorAll("[data-suspicious]"),
+    ).toHaveLength(0);
   });
 
-  it("подсвечивает байтовые диапазоны UTF-8", async () => {
-    const javaSource =
-      "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  it("сохраняет исходный UTF-8 код без AI-подсветки", async () => {
+    const javaSource = [
+      "public class Example {",
+      "    // Проверка UTF-8",
+      '    String text = "Привет, мир!";',
+      "    boolean result = 1 < 2 && 3 > 2;",
+      "}",
+      "",
+    ].join("\n");
 
     server.use(
       http.get(
@@ -140,20 +143,18 @@ describe("Детальный просмотр работы", () => {
       const code = container.querySelector("pre code");
 
       expect(code).not.toBeNull();
-      expect(code).toHaveTextContent(javaSource);
+      expect(code?.textContent).toBe(javaSource);
     });
 
-    const highlights = container.querySelectorAll(
-      '[data-suspicious="true"]',
-    );
+    expect(
+      container.querySelectorAll("[data-suspicious]"),
+    ).toHaveLength(0);
 
-    expect(highlights.length).toBeGreaterThan(0);
-
-    const highlightedText = Array.from(highlights)
-      .map((element) => element.textContent ?? "")
-      .join("");
-
-    expect(highlightedText.length).toBeGreaterThan(0);
+    expect(
+      screen.queryByText(
+        "Подозрительные участки ИИ-генерации",
+      ),
+    ).not.toBeInTheDocument();
   });
 
   it("не скрывает результаты при ошибке загрузки кода", async () => {
@@ -190,7 +191,7 @@ describe("Детальный просмотр работы", () => {
     ).toBeInTheDocument();
 
     expect(
-      screen.getByText("ИИ-генерация"),
-    ).toBeInTheDocument();
+      screen.queryByText("ИИ-генерация"),
+    ).not.toBeInTheDocument();
   });
 });

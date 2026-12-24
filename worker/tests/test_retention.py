@@ -56,10 +56,11 @@ class RetentionTest(unittest.TestCase):
                 where assignment_id = %s and student_id = %s
                 """, (submission, assignment, student))
             db.execute("""
-                insert into analysis_runs(id, method, contract_version, method_version, submission_id, status)
-                values (%s, 'ai', 'integritylens.ai/1', 'retention-test', %s, 'done')
-                """, (run, submission))
-            db.execute("insert into ai_results(run_id, score, suspicious) values (%s, 0.5, '[]')", (run,))
+                insert into analysis_runs(id, method, contract_version, method_version, assignment_id, revision, status)
+                values (%s, 'structsim', 'integritylens.core/2', %s, %s, 0, 'done')
+                """, (run, worker.version, assignment))
+            db.execute("insert into analysis_run_inputs(run_id, submission_id, scope) values (%s, %s, 'target')",
+                       (run, submission))
             db.execute("""
                 insert into object_deletions(storage_key, queued_at) values (%s, now() - interval '2 minutes')
                 """, (orphan,))
@@ -78,7 +79,7 @@ class RetentionTest(unittest.TestCase):
                 from submission_slots where assignment_id = %s and student_id = %s
                 """, (assignment, student)).fetchone()["reopened"], "expired current slot to reopen")
             self.assertIsNone(db.execute("select id from submissions where id = %s", (submission,)).fetchone())
-            self.assertIsNone(db.execute("select run_id from ai_results where run_id = %s", (run,)).fetchone())
+            self.assertIsNone(db.execute("select run_id from analysis_run_inputs where run_id = %s", (run,)).fetchone())
             self.wait_until(lambda: db.execute("""
                 select 1 from object_deletions where storage_key = %s
                 """, (key,)).fetchone() is not None, "expired object to enter the deletion queue")
@@ -110,6 +111,7 @@ class RetentionTest(unittest.TestCase):
                        "where assignment_id = %s", (assignment,))
             db.execute("delete from submissions where id = %s", (submission,))
             db.execute("delete from submission_slots where assignment_id = %s", (assignment,))
+            db.execute("delete from analysis_runs where assignment_id = %s", (assignment,))
             db.execute("delete from assignments where id = %s", (assignment,))
             db.execute("delete from users where id in (%s, %s)", (teacher, student))
             db.execute("delete from object_deletions where storage_key in (%s, %s, %s)", (key, file_key, orphan))

@@ -46,16 +46,3 @@ def similarity(result, files):
         elif pair["value"] is None:
             raise ValueError("Missing comparison")
     return {"params": result["params"], "pairs": list(pairs.values()), "errors": errors}
-
-
-def ai_score(result, sources):
-    total = 0
-    suspicious = []
-    for file in result["files"]:
-        fid = file["submissionId"]
-        if file["status"] != "ok":
-            return None, [], file["reason"]["code"], fid
-        total += file["score"] * len(sources[fid])
-        suspicious.extend({"fileId": fid, "startByte": span["startIndex"], "endByte": span["endIndex"],
-                           "confidence": span["confidence"]} for span in file["suspicious"])
-    return total / sum(map(len, sources.values())), suspicious, None, None

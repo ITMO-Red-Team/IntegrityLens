@@ -3,9 +3,7 @@ info:
   title: IntegrityLens API
   version: 2.0.0
   description: |-
-    API заданий и сдач ZIP-архивов Java 17. Structsim рассчитывает сходство, AI-детектор —
-    признаки машинного происхождения. Оценки независимы, общего показателя нет.
-    Каждый метод имеет собственные состояния ожидания, успеха и ошибки.
+    API заданий и сдач ZIP-архивов Java 17. Structsim рассчитывает сходство работ.
 servers:
   - url: /
 tags:
@@ -265,8 +263,8 @@ paths:
       operationId: updateAssignmentSources
       summary: Replace the assignment's source assignments
       description: >-
-        Источники — другие неудалённые задания этого преподавателя. Изменение набора пересчитывает сходство,
-        но не AI. Неизменный набор не меняет ревизию; название и ссылка сохраняются.
+        Источники — другие неудалённые задания этого преподавателя. Изменение набора пересчитывает сходство.
+        Неизменный набор не меняет ревизию; название и ссылка сохраняются.
       requestBody:
         required: true
         content:
@@ -353,7 +351,7 @@ paths:
       operationId: listAssignmentSubmissions
       summary: Получить список работ с оценками и данными студентов
       description: >-
-        Оценки Structsim и AI независимы. По умолчанию сортировка по similarity; по убыванию, null в конце,
+        Сортировка по similarity по убыванию, null в конце,
         при равенстве UUID по возрастанию. Сортировка перед пагинацией. ФИО скрывает frontend.
       parameters:
         - name: sort
@@ -364,7 +362,6 @@ paths:
             type: string
             enum:
               - similarity
-              - ai
             default: similarity
         - name: page
           in: query
@@ -383,7 +380,7 @@ paths:
           description: Число работ на странице. Сортировка применяется ко всему списку до пагинации.
       responses:
         '200':
-          description: Страница работ с независимыми оценками Structsim и AI и общим числом работ.
+          description: Страница работ с оценками Structsim и общим числом работ.
           content:
             application/json:
               schema:
@@ -409,12 +406,12 @@ paths:
       summary: Get a submission and its analysis details
       description: |-
         Работа должна быть текущей сдачей собственного задания assignmentId.
-        Возвращает оценки и похожие работы в контексте актуального набора сравнения
+        Возвращает оценку сходства и похожие работы в контексте актуального набора сравнения
         этого задания. При открытии работы источника как основной frontend использует
         assignmentId из SimilarWork. Удалённое задание или нетекущая сдача дают 404.
       responses:
         '200':
-          description: Submission scores, AI suspicious byte ranges, and similar work.
+          description: Оценка сходства и похожие работы.
           content:
             application/json:
               schema:
@@ -546,7 +543,7 @@ paths:
         Разрешены только каталоги и файлы .java в строгом UTF-8, хотя бы один непустой.
         Относительные пути уникальны после NFC-нормализации. Лимиты возвращает GET.
         Ошибка приёма не расходует попытку. Синтаксис проверяется при анализе.
-        Сдача и постановка анализа в очередь атомарны в PostgreSQL.
+        При наличии пар для сравнения сдача и постановка анализа в очередь атомарны в PostgreSQL.
         Ошибка анализа после приёма не отменяет сдачу.
       requestBody:
         required: true
@@ -566,7 +563,7 @@ paths:
                 contentType: application/zip, application/octet-stream
       responses:
         '201':
-          description: Работа сохранена, попытка закрыта, анализ поставлен в очередь.
+          description: Работа сохранена, попытка закрыта. При наличии пар анализ поставлен в очередь.
           content:
             application/json:
               schema:
@@ -817,9 +814,8 @@ components:
         - failed
       description: |-
         Прогресс анализа текущих сдач по актуальной ревизии. Работа входит в completed,
-        когда обе оценки имеют терминальное состояние ok, failed или not_applicable.
-        Если хотя бы одна оценка pending, работа не завершена. failed — число завершённых
-        работ с хотя бы одной ошибочной оценкой. Ошибка одного метода не скрывает другой.
+        когда оценка Structsim имеет статус ok, failed или not_applicable.
+        В failed входят только работы со статусом failed.
         0 <= failed <= completed <= submissionCount. При пересчёте completed может уменьшиться.
       properties:
         completed:
@@ -1022,9 +1018,9 @@ components:
               value:
                 type: 'null'
       description: >-
-        Независимая оценка метода. Structsim ожидает завершения всех пар и исключает неразобранных
+        Structsim ожидает завершения всех пар и исключает неразобранных
         кандидатов из максимума по успешным парам. Без кандидатов для сравнения — not_applicable.
-        Ошибка разбора самой сдачи или другой сбой анализа дают failed. AI рассчитывается отдельно.
+        Ошибка разбора самой сдачи или другой сбой анализа дают failed.
     SubmissionRow:
       allOf:
         - $ref: '#/components/schemas/SubmissionRowBase'
@@ -1073,27 +1069,6 @@ components:
         - assignmentId
         - assignmentTitle
         - score
-    SuspiciousRange:
-      type: object
-      additionalProperties: false
-      description: UTF-8 byte range in the submitted source; endByte is exclusive.
-      properties:
-        fileId: {type: string, format: uuid}
-        startByte:
-          type: integer
-          minimum: 0
-        endByte:
-          type: integer
-          minimum: 1
-        confidence:
-          type: number
-          minimum: 0
-          maximum: 1
-      required:
-        - fileId
-        - startByte
-        - endByte
-        - confidence
     SubmissionDetail:
       unevaluatedProperties: false
       allOf:
@@ -1105,11 +1080,6 @@ components:
             emptyDirectories:
               type: array
               items: {type: string}
-            suspicious:
-              type: array
-              description: Байтовые диапазоны UTF-8 от AI. Если ai.status не ok, массив пуст.
-              items:
-                $ref: '#/components/schemas/SuspiciousRange'
             similar:
               type: array
               description: Most similar works, ordered by similarity descending with null scores last.
@@ -1118,25 +1088,7 @@ components:
           required:
             - files
             - emptyDirectories
-            - suspicious
             - similar
-        - if:
-            properties:
-              ai:
-                properties:
-                  status:
-                    enum:
-                      - pending
-                      - failed
-                      - not_applicable
-                required:
-                  - status
-            required:
-              - ai
-          then:
-            properties:
-              suspicious:
-                maxItems: 0
     MatchFragment:
       type: object
       additionalProperties: false
@@ -1280,12 +1232,9 @@ components:
           format: date-time
         similarity:
           $ref: '#/components/schemas/Score'
-        ai:
-          $ref: '#/components/schemas/Score'
       required:
         - submissionId
         - studentId
         - fullName
         - submittedAt
         - similarity
-        - ai

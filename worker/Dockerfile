@@ -5,7 +5,10 @@ FROM python:3.12.11-slim AS base
 WORKDIR /app
 COPY worker/requirements.txt worker/requirements.txt
 RUN pip install --no-cache-dir -r worker/requirements.txt && useradd --system --uid 10001 app
-COPY worker worker
+COPY worker/*.py worker/
+COPY worker/core worker/core
+COPY worker/tests worker/tests
+COPY worker/bench worker/bench
 USER app
 CMD ["python", "-m", "worker"]
 

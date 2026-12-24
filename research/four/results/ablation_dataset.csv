@@ -1,0 +1,5 @@
+dataset,config,ignore_templates,metric_kind,works_total,not_parsed_files,empty_files,bt1_official_mean,bt1_plag_only_mean,assignments_meeting_target,work_roc_auc_plag,work_ci_low,work_ci_high,pair_roc_auc,pair_ci_low,pair_ci_high,pairs_scored,pairs_skipped,elapsed_s
+research_dataset,v0.1.0,False,combined,385,0,0,0.2675,0.2102,7,0.9113,0.8633,0.9514,0.9366,0.888,0.9758,276,0,96.04
+research_dataset,v0.2.0,False,final,385,0,0,0.2875,0.218,7,0.9213,0.8811,0.9557,0.9364,0.8827,0.9782,276,0,96.04
+research_dataset,v0.1.0+templates,True,combined,385,0,0,0.2525,0.2102,7,0.932,0.8919,0.9673,0.9457,0.9013,0.9819,276,0,54.12
+research_dataset,v0.3.0,True,final,385,0,0,0.27,0.2102,7,0.9351,0.899,0.9671,0.9546,0.9149,0.9856,276,0,54.12

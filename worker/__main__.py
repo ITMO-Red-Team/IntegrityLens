@@ -1,5 +1,4 @@
 import hashlib
-import importlib
 import json
 import logging
 import os
@@ -20,6 +19,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from worker import archives
+from worker.core import v2
 
 LOG = logging.getLogger("worker")
 MOCK_PARAMS = ("mockScenario", "delaySeconds")
@@ -41,12 +41,6 @@ class LeaseLost(Exception):
 
 class Worker:
     def __init__(self):
-        self.method = os.environ["WORKER_METHOD"]
-        contract_module, self.engine_module = {
-            "structsim": ("worker.core.v2", "worker.core.v2"),
-            "ai": ("worker.ai.contract", "worker.ai"),
-        }[self.method]
-        self.contract = importlib.import_module(contract_module)
         self.database = os.getenv("DATABASE_URL", "")
         self.worker_id = f"{socket.gethostname()}-{uuid4()}"
         self.bucket = os.getenv("S3_BUCKET", "integritylens")
@@ -57,11 +51,10 @@ class Worker:
         self.scenario = os.getenv("MOCK_SCENARIO", "success")
         if self.scenario not in ("success", "partial", "fail_once", "tool_error", "invalid_input"):
             raise ValueError("Unknown MOCK_SCENARIO")
-        version_module = self.contract if self.method == "structsim" else importlib.import_module("worker.ai.version")
-        self.version = version_module.MOCK_VERSION if self.engine == "mock" else version_module.method_version()
+        self.version = v2.MOCK_VERSION if self.engine == "mock" else v2.method_version()
         configured = os.getenv("WORKER_METHOD_VERSION", self.version)
         if configured != self.version:
-            raise ValueError(f"{self.method} method version mismatch: configured {configured}, image {self.version}")
+            raise ValueError(f"structsim method version mismatch: configured {configured}, image {self.version}")
         self.timeout = float(os.getenv("CORE_TIMEOUT_SECONDS", "600"))
         self.stop = threading.Event()
         self.s3 = boto3.client("s3", endpoint_url=os.environ["S3_ENDPOINT"], region_name="us-east-1",
@@ -79,22 +72,22 @@ class Worker:
                 update analysis_runs set status = 'failed', finished_at = now(), error_code = 'LEASE_EXPIRED',
                     locked_by = null, heartbeat_at = null
                 where id in (
-                    select id from analysis_runs where method = %s and method_version = %s
+                    select id from analysis_runs where method = 'structsim' and method_version = %s
                         and status = 'running' and attempts >= max_attempts
                         and heartbeat_at <= clock_timestamp() - {LEASE}
                     for update skip locked
                 )
-                """, (self.method, self.version))
+                """, (self.version,))
             return db.execute(f"""
                 update analysis_runs set status = 'running', attempts = attempts + 1, locked_by = %s,
                     started_at = now(), heartbeat_at = clock_timestamp(), finished_at = null, error_code = null
                 where id = (
-                    select id from analysis_runs where method = %s and method_version = %s and attempts < max_attempts
+                    select id from analysis_runs where method = 'structsim' and method_version = %s and attempts < max_attempts
                         and (status = 'queued' or (status = 'running'
                             and heartbeat_at <= clock_timestamp() - {LEASE}))
                     order by created_at, id for update skip locked limit 1
                 ) returning *
-                """, (self.worker_id, self.method, self.version)).fetchone()
+                """, (self.worker_id, self.version)).fetchone()
 
     def owner(self, run):
         return run["id"], run["attempts"], self.worker_id
@@ -134,13 +127,11 @@ class Worker:
         if hashlib.sha256(data).hexdigest() != submission["sha256"]:
             raise RunError("SOURCE_MISMATCH", False)
         destination.write_bytes(data)
-        return path.as_posix(), data
+        return data
 
-    def core_command(self, input_dir, output_dir):
-        command = [sys.executable, "-m", self.engine_module]
-        if self.method == "ai":
-            command.append("run")
-        return [*command, "--input", str(input_dir), "--output", str(output_dir)]
+    @staticmethod
+    def core_command(input_dir, output_dir):
+        return [sys.executable, "-m", "worker.core.v2", "--input", str(input_dir), "--output", str(output_dir)]
 
     def run_core(self, input_dir, output_dir, lost):
         process = subprocess.Popen(self.core_command(input_dir, output_dir), stdout=subprocess.DEVNULL,
@@ -174,49 +165,32 @@ class Worker:
             input_dir.mkdir()
             job = {"contract": run["contract_version"], "runId": str(run["id"]),
                    "methodVersion": run["method_version"], "params": self.params(run)}
-            if self.method == "structsim":
-                rows = db.execute("""
-                    select f.*, i.scope from analysis_run_inputs i
-                    join submission_files f on f.submission_id = i.submission_id
-                    where i.run_id = %s order by i.submission_id, f.relative_path collate "C"
-                    """, (run["id"],)).fetchall()
-            else:
-                rows = db.execute("""
-                    select * from submission_files where submission_id = %s order by relative_path collate "C"
-                    """, (run["submission_id"],)).fetchall()
+            rows = db.execute("""
+                select f.*, i.scope from analysis_run_inputs i
+                join submission_files f on f.submission_id = i.submission_id
+                where i.run_id = %s order by i.submission_id, f.relative_path collate "C"
+                """, (run["id"],)).fetchall()
             if not rows:
                 raise LeaseLost()
-            files, sources, inputs = {}, {}, []
+            files, inputs = {}, []
             for row in rows:
                 if lost.is_set() or self.stop.is_set():
                     raise LeaseLost()
-                path, data = self.download(row, root)
+                data = self.download(row, root)
                 # Engine IDs identify individual files within this run
                 fid = str(row["id"])
-                if self.method == "structsim":
-                    row["lines"] = len(data.splitlines())
-                    files[fid] = row
-                    inputs.append({"id": fid, "language": "java", "files": ["source.java"], "scope": row["scope"]})
-                else:
-                    sources[fid] = data
-                    inputs.append({"submissionId": fid, "path": path})
-            if self.method == "structsim":
-                job.update(method=self.method, revision=run["revision"], submissions=inputs)
-                self.contract.validate_job(job)
-            else:
-                job["inputFiles"] = inputs
-                self.contract.validate_schema("job", job)
+                row["lines"] = len(data.splitlines())
+                files[fid] = row
+                inputs.append({"id": fid, "language": "java", "files": ["source.java"], "scope": row["scope"]})
+            job.update(method="structsim", revision=run["revision"], submissions=inputs)
+            v2.validate_job(job)
 
             (input_dir / "job.json").write_text(json.dumps(job), encoding="utf-8")
             self.run_core(input_dir, output_dir, lost)
             result = json.loads((output_dir / "result.json").read_text(encoding="utf-8"))
             try:
-                if self.method == "structsim":
-                    self.contract.validate_result(job, result)
-                    result = archives.similarity(result, files)
-                else:
-                    self.contract.validate_result(job, result, sources)
-                    result["assessment"] = archives.ai_score(result, sources)
+                v2.validate_result(job, result)
+                result = archives.similarity(result, files)
             except ValueError as error:
                 raise RunError("INVALID_RESULT", False) from error
             if lost.is_set() or self.stop.is_set():
@@ -225,13 +199,12 @@ class Worker:
 
     def publish(self, db, run, result):
         with db.transaction():
-            if self.method == "structsim":
-                assignment = db.execute("""
-                    select similarity_revision, deleted_at from assignments where id = %s for share
-                    """, (run["assignment_id"],)).fetchone()
-                if assignment is None or assignment["deleted_at"] is not None \
-                        or assignment["similarity_revision"] != run["revision"]:
-                    raise LeaseLost()
+            assignment = db.execute("""
+                select similarity_revision, deleted_at from assignments where id = %s for share
+                """, (run["assignment_id"],)).fetchone()
+            if assignment is None or assignment["deleted_at"] is not None \
+                    or assignment["similarity_revision"] != run["revision"]:
+                raise LeaseLost()
             changed = db.execute(f"""
                 update analysis_runs set status = 'done', params = %s, finished_at = now(),
                     locked_by = null, heartbeat_at = null, error_code = null
@@ -239,24 +212,17 @@ class Worker:
                 """, (Jsonb(result["params"]), *self.owner(run))).rowcount
             if changed != 1:
                 raise LeaseLost()
-            if self.method == "structsim":
-                for submission, file_id in result["errors"].items():
-                    db.execute("""
-                        update analysis_run_inputs set parse_error_code = 'NOT_PARSED', error_file_id = %s
-                        where run_id = %s and submission_id = %s
-                        """, (file_id, run["id"], submission))
-                with db.cursor() as cursor:
-                    cursor.executemany("""
-                        insert into similarity_results(run_id, a, b, value, reason_code, details, fragments)
-                        values (%s, %s, %s, %s, %s, %s, %s)
-                        """, ((run["id"], pair["a"], pair["b"], pair["value"], pair.get("reason", {}).get("code"),
-                               Jsonb(pair["details"]), Jsonb(pair["fragments"])) for pair in result["pairs"]))
-            else:
-                score, suspicious, reason, file_id = result["assessment"]
+            for submission, file_id in result["errors"].items():
                 db.execute("""
-                    insert into ai_results(run_id, score, suspicious, reason_code, error_file_id)
-                    values (%s, %s, %s, %s, %s)
-                    """, (run["id"], score, Jsonb(suspicious), reason, file_id))
+                    update analysis_run_inputs set parse_error_code = 'NOT_PARSED', error_file_id = %s
+                    where run_id = %s and submission_id = %s
+                    """, (file_id, run["id"], submission))
+            with db.cursor() as cursor:
+                cursor.executemany("""
+                    insert into similarity_results(run_id, a, b, value, reason_code, details, fragments)
+                    values (%s, %s, %s, %s, %s, %s, %s)
+                    """, ((run["id"], pair["a"], pair["b"], pair["value"], pair.get("reason", {}).get("code"),
+                           Jsonb(pair["details"]), Jsonb(pair["fragments"])) for pair in result["pairs"]))
 
     def release(self, run):
         with self.connect() as db:

@@ -1,6 +1,6 @@
 import unittest
 
-from worker.archives import ai_score, similarity
+from worker.archives import similarity
 
 
 class ArchiveResultsTest(unittest.TestCase):
@@ -36,13 +36,3 @@ class ArchiveResultsTest(unittest.TestCase):
         self.assertIsNone(pair["value"])
         self.assertEqual(pair["reason"]["code"], "NOT_PARSED_A")
         self.assertEqual(pair["fragments"], [])
-
-    def test_ai_weights_files_by_size_and_discards_partial_scores(self):
-        sources = {"1": b"abc", "2": b"d"}
-        files = [{"submissionId": "1", "status": "ok", "score": 1,
-                  "suspicious": [{"startIndex": 0, "endIndex": 3, "confidence": 0.9}]},
-                 {"submissionId": "2", "status": "ok", "score": 0, "suspicious": []}]
-        self.assertEqual(ai_score({"files": files}, sources), (
-            0.75, [{"fileId": "1", "startByte": 0, "endByte": 3, "confidence": 0.9}], None, None))
-        files[1].update(status="failed", reason={"code": "NOT_PARSED"})
-        self.assertEqual(ai_score({"files": files}, sources), (None, [], "NOT_PARSED", "2"))

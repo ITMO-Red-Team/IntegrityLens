@@ -10,6 +10,7 @@ IntegrityLens помогает преподавателю находить уч�
 - [Требования и Use Cases](https://docs.google.com/document/d/1Z1NZX01V0g6VFhy1RiXDNXz6G_pE76G79Lm_FSECi1s/edit?usp=sharing).
 - [Модель данных](data-model.md).
 - [Архитектура](architecture.md).
+- [Алгоритм Structsim](structsim.md).
 - [API и контракты воркеров](contracts.md).
 - [Прототипы экранов](https://miro.com/app/board/uXjVEQ-TaiY=/?share_link_id=627826470418).
 

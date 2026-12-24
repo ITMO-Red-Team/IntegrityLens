@@ -74,10 +74,6 @@ export function listMockSubmissionRows(
         status: "pending",
         value: null,
       },
-      ai: {
-        status: "pending",
-        value: null,
-      },
     }),
   );
 }

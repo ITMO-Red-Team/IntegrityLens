@@ -134,6 +134,7 @@ function sourceCandidates(
 }
 
 function pairScore(
+  assignmentId: string,
   a: Candidate,
   b: Candidate,
 ): Score {
@@ -151,10 +152,8 @@ function pairScore(
     return pendingScore;
   }
 
-  if (
-    a.row.similarity.status !== "ok" ||
-    b.row.similarity.status !== "ok"
-  ) {
+  const target = a.assignment.id === assignmentId ? a : b;
+  if (target.row.similarity.status !== "ok") {
     return pendingScore;
   }
 
@@ -165,10 +164,11 @@ function pairScore(
 }
 
 function comparison(
+  assignmentId: string,
   a: Candidate,
   b: Candidate,
 ): PairResult {
-  const score = pairScore(a, b);
+  const score = pairScore(assignmentId, a, b);
 
   if (score.status === "ok") {
     return createMockPair(
@@ -213,7 +213,6 @@ function detailFor(
     ...candidate.row,
     files: mockFiles(candidate.row.submissionId),
     emptyDirectories: [],
-    suspicious: [],
     similar: [],
   };
 }
@@ -264,6 +263,7 @@ export const crossAssignmentHandlers = [
             assignmentTitle:
               candidate.assignment.title,
             score: pairScore(
+              assignmentId,
               main,
               candidate,
             ),
@@ -349,7 +349,7 @@ export const crossAssignmentHandlers = [
       }
 
       return HttpResponse.json(
-        comparison(a, b),
+        comparison(assignmentId, a, b),
       );
     },
   ),

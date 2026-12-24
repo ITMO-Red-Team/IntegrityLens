@@ -143,6 +143,7 @@ test("real backend: registration, submissions, comparison, reset, sources and de
     await teacher.getByLabel("Показать ФИО", { exact: true }).check();
     await teacher.getByRole("row").filter({ hasText: "E2E First Student" }).getByRole("button", { name: /Сбросить попытку/ }).click();
     await teacher.getByRole("button", { name: "Подтвердить сброс", exact: true }).click();
+    await expect(teacher.getByRole("alertdialog", { name: "Разрешить повторную сдачу?" })).toBeHidden();
     await first.getByRole("button", { name: "Проверить доступность повторной сдачи" }).click();
     await submit(first, java.replace("42", "45"));
     await teacher.goto(source.url);

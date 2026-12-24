@@ -391,10 +391,7 @@ export const assignmentWriteHandlers = [
           "sort",
         ) ?? "similarity";
 
-      if (
-        sort !== "similarity" &&
-        sort !== "ai"
-      ) {
+      if (sort !== "similarity") {
         return apiError(
           422,
           "VALIDATION_ERROR",

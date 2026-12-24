@@ -99,10 +99,6 @@ describe("Полный цикл студенческой работы", () => {
     expect(
       list.items[0]?.similarity.status,
     ).toBe("pending");
-
-    expect(
-      list.items[0]?.ai.status,
-    ).toBe("pending");
   });
 
   it("разрешает повторную сдачу после сброса преподавателем", async () => {

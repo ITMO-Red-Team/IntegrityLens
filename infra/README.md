@@ -1,6 +1,6 @@
 # Инфраструктура
 
-Compose запускает frontend, API, PostgreSQL, MinIO и воркеры Structsim и AI. Для v3 используются чистые тома PostgreSQL и MinIO. Имя проекта по умолчанию — `integritylens-v3`.
+Compose запускает frontend, API, PostgreSQL, MinIO и воркер Structsim. Для v3 используются чистые тома PostgreSQL и MinIO. Имя проекта по умолчанию — `integritylens-v3`.
 
 Передайте настройки через окружение или отдельный `.env`. Для ссылок сдачи задайте `INTEGRITYLENS_PUBLIC_BASE_URL`. По умолчанию API доступен на `127.0.0.1:8080`. На сервере разместите HTTPS reverse proxy перед API, чтобы браузер отправлял Secure-cookie.
 
@@ -8,7 +8,14 @@ Compose запускает frontend, API, PostgreSQL, MinIO и воркеры St
 docker compose --env-file .env -f infra/docker-compose.yml up --build -d --wait
 ```
 
-AI-образ скачивает проверяемый архив с моделью при сборке. Дайте Docker не менее 6 ГиБ памяти для сборки AI-образа и запуска модели. При смене артефакта обновите `AICODE_MODEL_URL`, `AICODE_MODEL_SHA256` и `AI_METHOD_VERSION`. При выпуске новой версии Structsim обновите `STRUCTSIM_METHOD_VERSION`, чтобы воркер и API использовали одну версию.
+## Обновление
+
+Перед обновлением сделайте резервную копию PostgreSQL. Миграция Flyway V2
+удаляет прогоны и результаты AI, сохраняя сдачи и сравнения Structsim.
+Чтобы убрать старый контейнер детектора, при обновлении добавьте к
+команде запуска `--remove-orphans`. Скрипт `infra/deploy.sh` уже передаёт этот флаг.
+
+При выпуске новой версии Structsim обновите `STRUCTSIM_METHOD_VERSION`, чтобы воркер и API использовали одну версию.
 
 ## Ограничения архивов
 
@@ -36,7 +43,7 @@ API_PORT=18080 MAINTENANCE_INTERVAL=PT2S docker compose -p integritylens-check \
 python3 infra/smoke_test.py --base http://localhost:18080
 ```
 
-Сквозной тест проверяет все операции OpenAPI на поднятом приложении и оставляет тестовые задания и пользователей в выбранной БД. На CI используется реальный Structsim и тестовый AI. Для такого запуска задайте `AI_BUILD_TARGET=ai-mock-worker`, `AI_ENGINE=mock` и `AI_METHOD_VERSION=aicode-mock/1`. При `AI_MOCK_SCENARIO=partial` сквозной тест запускается с флагом `--expect-ai-failure`.
+Сквозной тест проверяет все операции OpenAPI на поднятом приложении и оставляет тестовые задания и пользователей в выбранной БД. В CI запускается реальный Structsim.
 
 Тесты аренды и удаления объектов запускаются против того же тестового Compose:
 
@@ -70,7 +77,7 @@ npm run test:e2e
 Для другого адреса задайте `E2E_BASE_URL`. Тест создаёт отдельные аккаунты
 преподавателя и двух студентов, проходит сдачу, сравнение с источником,
 пересдачу и удаление задания. Он проверяет собранный frontend и настоящий API,
-PostgreSQL и MinIO, без MSW. На CI AI работает в режиме mock, Structsim — real.
+PostgreSQL и MinIO, без MSW.
 Отчёты и трассировки неудачных запусков сохраняются в `web/playwright-report`
 и `web/test-results`. Для проверки из Vite запустите `VITE_USE_MOCKS=false npm run dev`
 и укажите `INTEGRITYLENS_PUBLIC_BASE_URL=http://localhost:5173` у backend.
